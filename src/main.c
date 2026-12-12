@@ -570,6 +570,9 @@ static uint8_t  g_parking;      /* a repeated 0x16 from the park's own pump */
  * standby begins with a 0x16, and the lens parks for each one. */
 static unsigned g_park_n;
 
+extern uint16_t em_ap_ring[8];
+extern uint8_t  em_ap_ring_ch;
+extern uint8_t  em_ap_ring_n;
 static uint32_t g_boot;
 static uint32_t g_flash_boots;
 static int      g_aborted;
@@ -2331,6 +2334,34 @@ int main(void)
 	for (;;) {
 		em_poll();
 		m34_deadline();
+		{   /* exp diag: APTR page 14 -- the last 8 iris commands the
+			 * body sent (channel bits in w[3]); refreshed 5 s after
+			 * the ring changes so a shooting session lands in flash
+			 * without the user having to replug mid-session. */
+			extern uint16_t em_ap_ring[8];
+			extern uint8_t  em_ap_ring_ch, em_ap_ring_n;
+			static uint8_t  ap_seen;
+			static uint32_t ap_t;
+			if (em_ap_ring_n != ap_seen
+			    && (uint32_t)(millis() - ap_t) > 5000u) {
+				uint32_t aw[16];
+				unsigned ai;
+				for (ai = 0; ai < 16; ai++) {
+					aw[ai] = 0;
+				}
+				aw[0] = EM_DIAG_MAGIC;
+				aw[1] = EM_DIAG_FORMAT;
+				aw[2] = 0x52545041u;      /* "APTR" */
+				aw[3] = (em_ap_ring_ch << 16)
+				        | em_ap_ring_n;
+				for (ai = 0; ai < 8; ai++) {
+					aw[4 + ai] = em_ap_ring[ai];
+				}
+				diag_page(14u, aw, 16);
+				ap_seen = em_ap_ring_n;
+				ap_t    = millis();
+			}
+		}
 
 		/* If the handshake has not completed by two seconds it is not
 		 * going to.  The motor pages are then free -- no motor step can
