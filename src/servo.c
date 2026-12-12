@@ -42,7 +42,7 @@ static uint32_t s_t_exit;
 static uint8_t  s_exit_valid;
 
 /* Trace sample spacing.  24 samples covers 192 ms of a 400 ms timeout. */
-#define SERVO_TRACE_MS 16
+#define SERVO_TRACE_MS 64
 
 /* THE CONTROL PERIOD.
  *

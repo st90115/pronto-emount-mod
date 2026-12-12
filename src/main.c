@@ -1762,14 +1762,15 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	w[3]  = millis();
 	w[4]  = (uint32_t)delta;
 	w[5]  = ((uint32_t)target_u << 16) | focus_counts_to_em06(r.end);
-	w[6]  = ((uint32_t)em_t04_target << 16)
-	        | ((uint32_t)em_frame_period_ms << 8)
-	        | (em_frame_period_n > 255u ? 255u : em_frame_period_n);
+	w[6]  = ((uint32_t)(r.trace_n > 1 ? r.trace[1] : 0) << 16)
+	        | (r.trace_n > 0 ? r.trace[0] : 0);
 	w[7]  = ((uint32_t)r.duty_peak << 16) | r.duty_first;
 	w[8]  = (uint32_t)r.start;
 	w[9]  = (uint32_t)r.end;
-	w[10] = em_frames_rx;
-	w[11] = em_frames_tx;
+	w[10] = ((uint32_t)(r.trace_n > 3 ? r.trace[3] : 0) << 16)
+	        | (r.trace_n > 2 ? r.trace[2] : 0);
+	w[11] = ((uint32_t)(r.trace_n > 5 ? r.trace[5] : 0) << 16)
+	        | (r.trace_n > 4 ? r.trace[4] : 0);
 	w[12] = ((uint32_t)r.outcome << 16) | r.ms;
 	/* Format 6: the relaxation sample replaces the boot words -- those are
 	 * in the tally row already.  The 150 ms it takes is a debug-image-only
