@@ -442,7 +442,7 @@ static const struct servo_cfg STOCK = {
 	/* WAS MISSING ENTIRELY (=0): the stair rungs multiplied by zero, and
 	 * the mechanism crawled on duty_floor + boost alone -- trail 220019:
 	 * 607 counts in 1035 ms at stair mode vs the rungs' intended pace. */
-	.stair_scale = 600,      /* sim sweep: 600 fastest, bias +-1, p95 13 */
+	.stair_scale = 1000,     /* mid-band rung 1000 punches the measured mid-travel stiff spot (duty ~526); 600 stalled there and pulse-coast-crawled (trail 220019/213048) */
 	.pid_ki      = 0,          /* stair mode: the reverse-run showed the
 	.pid_kp      = 0,          * guessed PID gains (125/38/75) ring the
 	.pid_kd      = 0,          * mechanism rail to rail at 5 ms; the
