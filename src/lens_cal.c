@@ -309,10 +309,15 @@ int lens_cal_entry(uint16_t av)
 
 	s_ent_pend = 1;
 	s_ent_av   = av;
-	if (av != EM_CAL_AV || sweep) {
+	if (av != EM_CAL_AV) {
 		s_ent_acc = 0;
 		return 0;
 	}
+	/* a sweep still in flight no longer refuses the gesture: f/32 now
+	 * RESTARTS it from candidate 0.  The old refusal silently wedged
+	 * recalibration behind an unfinished sweep -- two sessions lost to
+	 * that (trail 220019/213048 era; the 2026-12-12 exit-pupil run
+	 * could never re-enter after its first aborted attempt). */
 	acc = 1;
 	/* the gesture must not also flip the hardware version (main.c
 	 * commits both through the same restart path). */
