@@ -1787,8 +1787,9 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	/* A downward move that took over a second is the anomaly to catch:
 	 * saturated duty should cross the travel in ~500 ms.  Persist its
 	 * duty/speed trace once per boot, on the park step's page. */
-	if (!g_move_traced && delta < -500 && r.ms > 1000u
-	    && r.trace_n > 0) {
+	if (!g_move_traced && r.ms > 150u && r.trace_n > 0) {
+		/* exp: was delta<-500 && ms>1000 -- we need the per-tick
+		 * (duty,v) of an ORDINARY move to find where its time goes */
 		unsigned k, n;
 
 		for (k = 0; k < 12; k++) {
