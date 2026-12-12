@@ -439,6 +439,10 @@ static const struct servo_cfg STOCK = {
 	.tau_ms    = 26,          /* the DRIVEN time constant, not the coast */
 	.kp_div    = 50,
 	.kv_div    = 60,         /* stock staircase law: counts/s per duty */
+	/* WAS MISSING ENTIRELY (=0): the stair rungs multiplied by zero, and
+	 * the mechanism crawled on duty_floor + boost alone -- trail 220019:
+	 * 607 counts in 1035 ms at stair mode vs the rungs' intended pace. */
+	.stair_scale = 600,      /* sim sweep: 600 fastest, bias +-1, p95 13 */
 	.pid_ki      = 0,          /* stair mode: the reverse-run showed the
 	.pid_kp      = 0,          * guessed PID gains (125/38/75) ring the
 	.pid_kd      = 0,          * mechanism rail to rail at 5 ms; the
