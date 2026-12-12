@@ -2338,12 +2338,17 @@ int main(void)
 			 * body sent (channel bits in w[3]); refreshed 5 s after
 			 * the ring changes so a shooting session lands in flash
 			 * without the user having to replug mid-session. */
-			extern uint16_t em_ap_ring[8];
+			extern uint16_t em_ap_hist_v[6];
+			extern uint16_t em_ap_hist_c[6];
+			extern uint8_t  em_ap_hist_n, em_ap_hist_ovf;
 			extern uint8_t  em_ap_ring_ch, em_ap_ring_n;
 			static uint8_t  ap_seen;
 			static uint32_t ap_t;
-			if (em_ap_ring_n != ap_seen
-			    && (uint32_t)(millis() - ap_t) > 5000u) {
+			if (em_ap_hist_n != ap_seen
+			    || em_ap_hist_ovf
+			    || (em_ap_ring_n && !ap_seen)
+			    || ((uint32_t)(millis() - ap_t) > 5000u
+			        && em_ap_hist_n != 0)) {
 				uint32_t aw[16];
 				unsigned ai;
 				for (ai = 0; ai < 16; ai++) {
@@ -2352,10 +2357,14 @@ int main(void)
 				aw[0] = EM_DIAG_MAGIC;
 				aw[1] = EM_DIAG_FORMAT;
 				aw[2] = 0x52545041u;      /* "APTR" */
-				aw[3] = (em_ap_ring_ch << 16)
+				aw[3] = ((uint32_t)em_ap_hist_ovf << 30)
+				        | ((uint32_t)em_ap_hist_n << 16)
+				        | ((uint32_t)em_ap_ring_ch << 8)
 				        | em_ap_ring_n;
-				for (ai = 0; ai < 8; ai++) {
-					aw[4 + ai] = em_ap_ring[ai];
+				for (ai = 0; ai < 6; ai++) {
+					aw[4 + ai] =
+					    ((uint32_t)em_ap_hist_v[ai] << 16)
+					    | em_ap_hist_c[ai];
 				}
 				diag_page(14u, aw, 16);
 				ap_seen = em_ap_ring_n;

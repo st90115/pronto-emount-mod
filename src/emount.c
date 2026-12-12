@@ -335,8 +335,30 @@ volatile uint8_t  em_restart_due;
 static uint8_t    g_m1b_open;    /* a 0x1B arrived; the next 0x0A ends the capture */
 static uint8_t    g_cal_seen;    /* the last 0x1B was f/32: the capture ends into lens_cal entry */
 volatile uint16_t em_m03_aperture;
-uint16_t em_ap_ring[8];
-uint8_t  em_ap_ring_ch, em_ap_ring_n;   /* exp diag: last 8 iris commands */
+uint16_t em_ap_hist_v[6];
+uint16_t em_ap_hist_c[6];
+uint8_t  em_ap_hist_n, em_ap_hist_ovf;
+uint8_t  em_ap_ring_ch, em_ap_ring_n;   /* exp diag: iris-command histogram */
+
+static void ap_hist_add(uint16_t v)
+{
+	unsigned i;
+	for (i = 0; i < em_ap_hist_n; i++) {
+		if (em_ap_hist_v[i] == v) {
+			if (em_ap_hist_c[i] != 0xFFFFu) {
+				em_ap_hist_c[i]++;
+			}
+			return;
+		}
+	}
+	if (em_ap_hist_n < 6) {
+		em_ap_hist_v[em_ap_hist_n] = v;
+		em_ap_hist_c[em_ap_hist_n] = 1;
+		em_ap_hist_n++;
+	} else {
+		em_ap_hist_ovf = 1;
+	}
+}
 volatile uint16_t em_m03_n;
 volatile uint8_t  em_focus_mf;
 static uint8_t    g_mf_run;      /* consecutive 0x81 frames, to EM_MF_FRAMES */
@@ -1317,10 +1339,8 @@ static void em_frame_in(const uint8_t *rx, uint16_t n)
 		 * a body ever commands an aperture this device does not have,
 		 * which is the only reason the channel matters here. */
 		em_aperture_req = (uint16_t)rx[6] | ((uint16_t)rx[7] << 8);
-		{   /* exp diag: log the last 8 iris commands (channel 1) */
-			extern uint16_t em_ap_ring[8];
-			extern uint8_t  em_ap_ring_ch, em_ap_ring_n;
-			em_ap_ring[em_ap_ring_n % 8] = em_aperture_req;
+		{   /* exp diag: iris-command histogram (channel 1) */
+			ap_hist_add(em_aperture_req);
 			em_ap_ring_ch |= 1;
 			em_ap_ring_n++;
 		}
@@ -1376,10 +1396,8 @@ static void em_frame_in(const uint8_t *rx, uint16_t n)
 	 * 6 header + 7 payload bytes needs 6 + 7 + 3 = 16. */
 	if (rx[3] != EM_CLASS_INIT && rx[5] == 0x03u && n >= 16) {
 		em_m03_aperture = (uint16_t)rx[11] | ((uint16_t)rx[12] << 8);
-		{   /* exp diag: log the last 8 iris commands (channel 2) */
-			extern uint16_t em_ap_ring[8];
-			extern uint8_t  em_ap_ring_ch, em_ap_ring_n;
-			em_ap_ring[em_ap_ring_n % 8] = em_m03_aperture;
+		{   /* exp diag: iris-command histogram (channel 2) */
+			ap_hist_add(em_m03_aperture);
 			em_ap_ring_ch |= 2;
 			em_ap_ring_n++;
 		}
