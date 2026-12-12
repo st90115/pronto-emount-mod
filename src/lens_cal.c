@@ -289,11 +289,31 @@ void lens_cal_flush(void)
 	report_emit();
 }
 
+static uint8_t  s_ent_pend;     /* exp diag: an entry attempt to page */
+static uint16_t s_ent_av;
+static uint8_t  s_ent_acc;
+
+uint8_t lens_cal_entry_pend(uint16_t *av, uint8_t *acc)
+{
+	uint8_t x = s_ent_pend;
+
+	s_ent_pend = 0;
+	*av  = s_ent_av;
+	*acc = s_ent_acc;
+	return x;
+}
+
 int lens_cal_entry(uint16_t av)
 {
+	int acc;
+
+	s_ent_pend = 1;
+	s_ent_av   = av;
 	if (av != EM_CAL_AV || sweep) {
+		s_ent_acc = 0;
 		return 0;
 	}
+	acc = 1;
 	/* the gesture must not also flip the hardware version (main.c
 	 * commits both through the same restart path). */
 	lens_hw_toggle = 0;
@@ -310,7 +330,8 @@ int lens_cal_entry(uint16_t av)
 	moves = aborts = retargets = flips = stops = 0;
 	have_target = 0;
 	s_flush_state = 1;
-	return 1;
+	s_ent_acc = acc;
+	return acc;
 }
 
 uint16_t lens_cal_effective_type0(uint16_t key)

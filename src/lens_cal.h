@@ -39,6 +39,10 @@ void lens_cal_boot(void);
  * selected preset's focal length. */
 int lens_cal_entry(uint16_t av);
 
+/* exp diag: 1 if an entry attempt (accepted or refused) awaits its page;
+ * hands back the commanded av and the accept flag. */
+uint8_t lens_cal_entry_pend(uint16_t *av, uint8_t *acc);
+
 /* The type 0 value to serve for `focal_mm`, or 0 for "use the table". */
 uint16_t lens_cal_effective_type0(uint16_t key);
 

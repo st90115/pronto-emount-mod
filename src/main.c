@@ -196,6 +196,26 @@ static void lens_restart(void)
 	/* the calibration sweep's deferred writes go to flash here, in main
 	 * context, before the power cut -- never from the frame interrupt */
 	lens_cal_flush();
+	{   /* exp diag: page 7 records the f/32 entry attempt (accepted or
+		 * refused, with the commanded av) -- the sweep's own state
+		 * was invisible from two trail reads. */
+		uint16_t av;
+		uint8_t  acc;
+		if (lens_cal_entry_pend(&av, &acc)) {
+			uint32_t ew[16];
+			unsigned ei;
+			for (ei = 0; ei < 16; ei++) {
+				ew[ei] = 0;
+			}
+			ew[0] = EM_DIAG_MAGIC;
+			ew[1] = EM_DIAG_FORMAT;
+			ew[2] = 0x52544e45u;      /* "ENTR" */
+			ew[3] = millis();
+			ew[4] = ((uint32_t)acc << 16) | av;
+			ew[5] = em_t04_n;
+			diag_page(7u, ew, 16);
+		}
+	}
 	lens_cfg_commit();
 	PORT->Group[0].OUTSET.reg = 1u << EM_PIN_XDETECT;
 }
