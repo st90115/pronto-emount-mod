@@ -439,10 +439,12 @@ static const struct servo_cfg STOCK = {
 	.tau_ms    = 26,          /* the DRIVEN time constant, not the coast */
 	.kp_div    = 50,
 	.kv_div    = 60,         /* stock staircase law: counts/s per duty */
-	.pid_ki      = 38,        /* stock 150 scaled to our 4x control rate
-	.pid_kp      = 125,        * (stock steps on the ~20 ms 0x04 frame
-	.pid_kd      = 75,         * clock; raw stock gains at 5 ms slam
-	.pid_dfloor  = 200);       * rail to rail -- trail a16eb9 */
+	.pid_ki      = 0,          /* stair mode: the reverse-run showed the
+	.pid_kp      = 0,          * guessed PID gains (125/38/75) ring the
+	.pid_kd      = 0,          * mechanism rail to rail at 5 ms; the
+	.pid_dfloor  = 200);       * 2026-12-12 stock reversal found no PID
+	                           * gains at all (Ki=0, .bss-cleared), the
+	                           * stair law IS the stock controller */
 	/* Arrival also requires the mechanism to be slow enough that the
 	 * coast cannot carry it out of tolerance: 16 counts over a 33 ms
 	 * coast is 0.5 counts/ms. */
