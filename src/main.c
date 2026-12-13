@@ -472,8 +472,8 @@ static const struct servo_cfg STOCK = {
 	/* Arrival also requires the mechanism to be slow enough that the
 	 * coast cannot carry it out of tolerance: 16 counts over a 33 ms
 	 * coast is 0.5 counts/ms. */
-	.v_arrive     = 600,   /* the endgame crawl equilibrium is ~400 c/s -- a 400 gate sits ON the boundary and oscillates (trail: 187-1438 ms for identical moves).  600 opens on the first dip; 25 ms of arrive_steps holds check the drift instead. */
-	.arrive_steps = 5,
+	.v_arrive     = 400,   /* 600 declared while still coasting ~0.6 c/ms; the momentum overshoot past target made the body hunt (AF-C ping-pong, trail 2026-12-13: 64k focus commands per session).  400 lands closer; the cost is the rare gate-boundary slow tail. */
+	.arrive_steps = 5,     /* keep the 5-tick hold: it bounds drift without the slow wait */
 
 
 	/* THE BREAKAWAY SEARCH: climb 2.5% of PER per 5 ms step while stuck,
