@@ -45,6 +45,7 @@
 #include "diag.h"
 #include "emount_packets.h"
 #include "em_uart.h"
+#include "lens_cfg.h"
 #include "em_eic.h"
 #include "optical_file.h"
 #include "lens_cfg.h"
@@ -120,12 +121,13 @@ static uint16_t em_scale_one_shot(void)
 	uint16_t mm = em_focal_mm10 / 10u;
 	unsigned k, pick = 0;
 
-	/* A host-written scale for this focal (the ea9up DFS2 table) is
-	 * what the user calibrated -- it wins over the compiled-in table. */
+	/* A host-written scale for this entry (the ea9up DFS2 table, keyed
+	 * by the entry's dial code) is what the user calibrated -- it wins
+	 * over the compiled-in table. */
 	{
 		uint16_t host;
 
-		if (cfg_scale_get(mm, &host)) {
+		if (cfg_scale_get(lens_cfg_applied_select_av(), &host)) {
 			return host;
 		}
 	}

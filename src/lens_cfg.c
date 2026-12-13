@@ -14,6 +14,11 @@
 
 static uint8_t          g_boot_idx;     /* the entry booted with */
 static volatile uint8_t g_sel_idx;      /* the entry last chosen */
+static uint16_t         g_applied_av;   /* the applied entry's dial code: the
+                                         * cfg tables' key -- g_sel_idx moves
+                                         * at the dial request, before the
+                                         * restart applies the new entry, so
+                                         * readers mid-switch must not use it */
 static uint8_t          g_hw_version = 2;
 static uint8_t          g_hw_seen;      /* the last 0x1B was the switch code */
 static uint8_t          g_hw_used;      /* the switch already fired this boot: further shots
@@ -37,6 +42,11 @@ uint16_t lens_cfg_selected_select_av(void)
 	return lens_table[g_sel_idx].select_av;
 }
 
+uint16_t lens_cfg_applied_select_av(void)
+{
+	return g_applied_av;
+}
+
 uint8_t lens_cfg_booted_idx(void)
 {
 	return g_boot_idx;
@@ -46,6 +56,8 @@ void lens_cfg_boot(void)
 {
 	uint32_t idx = LENS_DEFAULT_IDX;
 	uint32_t hw;
+
+	cfg_migrate_focal_keys();            /* NAM2/DFS2: focal keys -> dial codes */
 
 	/* Bit 8 is the switch latch: the dial was last seen at f/1.2.  Saved
 	 * with the version because the flip restarts the adapter (XDETECT
@@ -129,19 +141,21 @@ void lens_cfg_apply(uint8_t idx)
 	em_msg_07[EM07_LENS_ID + 1u] = (uint8_t)(id >> 8);
 	em_focal_mm10  = (uint16_t)(l->focal_mm * 10u);
 	em_optical_file = l->optical;
+	g_applied_av   = l->select_av;
 	for (i = 0; i < EM3F_NAME_LEN; i++) {
 		if (c) {
 			c = l->name[i];
 		}
 		em_msg_3F[EM3F_NAME + i] = (uint8_t)c;
 	}
-	/* A host-written name for this focal (the ea9up NAM2 table) is what
-	 * the user chose -- it wins over the compiled-in entry, and the body
-	 * reports it as the lens name, i.e. what EXIF LensModel records. */
+	/* A host-written name for this entry (the ea9up NAM2 table, keyed by
+	 * the entry's dial code) is what the user chose -- it wins over the
+	 * compiled-in entry, and the body reports it as the lens name, i.e.
+	 * what EXIF LensModel records. */
 	{
 		char host[64];              /* EM3F_NAME_LEN */
 
-		if (cfg_name_get(l->focal_mm, host)) {
+		if (cfg_name_get(l->select_av, host)) {
 			for (i = 0; i < EM3F_NAME_LEN; i++) {
 				em_msg_3F[EM3F_NAME + i] = (uint8_t)host[i];
 			}

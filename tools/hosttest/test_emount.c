@@ -3114,6 +3114,77 @@ int main(void)
 		}
 	}
 
+	/* ---- the one-boot NAM2/DFS2 key migration (cfg_migrate_focal_keys)
+	 *
+	 * Rows the v0.2 host wrote keyed by focal must read through the new
+	 * dial-code keys after one migration pass; AV keys and orphans pass
+	 * through, and a second pass changes nothing. */
+	{
+		uint32_t *r6 = host_cfg_slot_mem(6);
+		uint32_t *r15 = host_cfg_slot_mem(15);
+		char name[64];
+		uint16_t v;
+		uint16_t av45 = 0, av35 = 0;
+		unsigned i;
+
+		host_cfg_reset();
+
+		for (i = 0; i < LENS_TABLE_N; i++) {
+			if (lens_table[i].focal_mm == 45u) {
+				av45 = lens_table[i].select_av;
+			}
+			if (lens_table[i].focal_mm == 35u) {
+				av35 = lens_table[i].select_av;
+			}
+		}
+		if (av45 == 0u || av35 == 0u) {
+			fail("migration setup: no 35/45 mm preset in lens_table");
+		}
+
+		r6[0] = CFG_TYPE_NAME;
+		r6[1] = 45u;                     /* old focal key */
+		for (i = 0; i < 16u; i++) {
+			unsigned byte = i < 6u ? (uint8_t)"Old 45" [i] : 0xFFu;
+			r6[2 + i / 4u] = (r6[2 + i / 4u] & ~(0xFFu << (8u * (i % 4u))))
+			                 | (byte << (8u * (i % 4u)));
+		}
+		r15[0] = CFG_TYPE_SCALE;
+		r15[1] = 35u; r15[2] = 21u;      /* old focal key */
+		r15[3] = av45; r15[4] = 7u;      /* already an AV key */
+
+		cfg_migrate_focal_keys();
+
+		if (!cfg_name_get(av45, name) || strcmp(name, "Old 45") != 0) {
+			fail("migration: name did not follow the focal -> dial code");
+		}
+		if (cfg_name_get(45, name)) {
+			fail("migration: the old focal key still reads");
+		}
+		if (!cfg_scale_get(av35, &v) || v != 21u) {
+			fail("migration: scale did not follow the focal -> dial code");
+		}
+		if (!cfg_scale_get(av45, &v) || v != 7u) {
+			fail("migration: an AV-keyed scale was disturbed");
+		}
+
+		cfg_migrate_focal_keys();        /* idempotent */
+		if (!cfg_name_get(av45, name) || strcmp(name, "Old 45") != 0
+		    || !cfg_scale_get(av35, &v) || v != 21u) {
+			fail("migration: the second pass changed something");
+		}
+
+		/* an orphan focal no preset declares stays put and reads unset */
+		r6 = host_cfg_slot_mem(6);
+		r6[1 + 17u] = 999u;
+		cfg_migrate_focal_keys();
+		if (host_cfg_slot_mem(6)[1 + 17u] != 999u) {
+			fail("migration: an orphan key was rewritten");
+		}
+		if (cfg_name_get(999, name)) {
+			fail("migration: an orphan key read as set");
+		}
+	}
+
 	/* ---- lens_cal: entry, candidate schedule, window scoring ----
 	 *
 	 * A "boot" here is host_cfg_reset() (blank flash) followed by

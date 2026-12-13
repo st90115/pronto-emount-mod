@@ -29,7 +29,12 @@ uint8_t lens_cfg_hw_version(void);
 /* The focal length, mm, of the entry last chosen -- the preset the user
  * was shooting when a gesture fired (the calibration sweep binds to it). */
 uint16_t lens_cfg_selected_focal_mm(void);
+
+/* The dial code of the entry last chosen vs the entry last APPLIED: the
+ * selection moves at the dial request, the application at the restart --
+ * between them the cfg-table key is the applied one. */
 uint16_t lens_cfg_selected_select_av(void);
+uint16_t lens_cfg_applied_select_av(void);
 
 /* The entry this boot applied (lens_cfg_boot), for the optical patch. */
 uint8_t lens_cfg_booted_idx(void);
