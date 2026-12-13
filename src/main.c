@@ -1777,8 +1777,8 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 				static struct servo_cfg live;
 
 				live         = STOCK;
-				live.v_arrive    = 600;  /* the exit-pupil-cal final verdict: 400 sits on the crawl equilibrium and boundary-oscillates 187-1438 ms; 600/5 was the accuracy-confirmed config */
-				live.arrive_steps = 5;
+				live.v_arrive    = 400;  /* exp/afc-gold: the ACTUAL exp/exit-pupil-cal branch ships 400/3 -- the 600/5 "final verdict" in session notes was a later unverified experiment, and 600 crawls the tail */
+				live.arrive_steps = 3;
 				cfg          = &live;
 			}
 		}
