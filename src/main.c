@@ -1738,6 +1738,27 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	here  = abs_encoder_track();
 	delta = want - here;
 
+	{   /* exp: AF-C vs AF-S get different arrival gates.  Targets
+		 * streaming <500 ms apart are the continuous-focus loop --
+		 * there the next frame corrects any momentum drift, so the
+		 * fast gate (600) is safe and keeps AF-C snappy.  An isolated
+		 * target is AF-S -- the photo follows the confirm, so the
+		 * accurate gate (400) applies.  The body-move path passes
+		 * &STOCK; steer through a mutable copy. */
+		static struct servo_cfg live;
+		static uint32_t t_prev;
+		uint32_t now = millis();
+		uint16_t va  = (t_prev && (uint32_t)(now - t_prev) < 500u)
+		               ? 600u : 400u;
+
+		if (cfg == &STOCK) {
+			live      = STOCK;
+			live.v_arrive = va;
+			cfg       = &live;
+		}
+		t_prev = now;
+	}
+
 	if (delta > -FOCUS_DEADBAND_COUNTS && delta < FOCUS_DEADBAND_COUNTS) {
 		/* "A target equal to the current position still counts as
 		 * completed, and is reported as such" (autofocus.md 3.1 rule
