@@ -1156,7 +1156,7 @@ static void shutdown_park(void)
 					g_move_trace_words[k] = 0;
 				}
 			}
-			diag_page(16u, w, 16);   /* exp: page 30 collided across boots */
+
 		}
 		trail_fhist(FHIST_PAGE);
 		focus_hist_page(FOCUS_LAST_PAGE);
@@ -1801,8 +1801,28 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	 * cost (release returns at once) and it elapses with the motor braked,
 	 * before the completion event goes out, so it measures exactly the
 	 * drift a shot taken on that event would see. */
-	w[13] = diag_relax_sample(r.end);
-	w[14] = ((uint32_t)em_focus_n << 16) | g_focus_moves;
+	{   /* exp: trace pairs 6..9 replace the relax sample and the boot
+		 * words -- 10 samples at 64 ms spans a full move, and dropping
+		 * the relax call also removes its 150 ms debug-only stall. */
+		unsigned k;
+		for (k = 6; k < 10; k++) {
+			uint32_t pair;
+
+			if (k + 1 < r.trace_n) {
+				pair = ((uint32_t)r.trace[k + 1] << 16)
+				       | r.trace[k];
+			} else if (k < r.trace_n) {
+				pair = (uint32_t)r.trace[k] << 16;
+			} else {
+				pair = 0;
+			}
+			if (k == 6) {
+				w[13] = pair;
+			} else if (k == 8) {
+				w[14] = pair;
+			}
+		}
+	}
 	w[15] = ((uint32_t)g_last_op << 24) | ((uint32_t)r.retargets << 16)
 	        | em_t04_n;
 	if (g_focus_moves < FOCUS_PAGES) {
