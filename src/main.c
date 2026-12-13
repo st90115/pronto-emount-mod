@@ -1766,7 +1766,7 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 				static struct servo_cfg live;
 
 				live         = STOCK;
-				live.v_arrive = 600;   /* AF-S: fast declare, the five-tick hold bounds the drift */
+				live.v_arrive = 400;   /* AF-S: the value the 2026-12-13 accuracy session was tuned and verified at */
 				cfg          = &live;
 			}
 		}
