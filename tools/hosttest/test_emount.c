@@ -2898,6 +2898,32 @@ int main(void)
 		if (!cfg_cal_get(35, &v) || v != 900) {
 			fail("cfg_cal_get(35): the torn entry damaged another");
 		}
+
+		/* A FULL row must compact, not fail: latest entry per key
+		 * survives, the host's reset tombstone stays at the front,
+		 * and the new key lands.  32 distinct keys fill the row. */
+		host_cfg_reset();
+		unsigned ci;
+		for (ci = 0; ci < 31; ci++) {
+			cfg_cal_put((uint16_t)(100 + ci), (uint16_t)ci);
+		}
+		host_cfg_slot_mem(5)[0] = 0u;   /* tombstone the first key */
+		if (!cfg_cal_put(35, 650)) {
+			fail("cfg_cal_put on a full row failed -- no compaction");
+		}
+		if (!cfg_cal_get(35, &v) || v != 650) {
+			fail("compaction: the new key did not land (got %d/%u)",
+			     cfg_cal_get(35, &v), v);
+		}
+		if (!cfg_cal_get(130, &v) || v != 30) {
+			fail("compaction: an unrelated key was lost");
+		}
+		if (host_cfg_slot_mem(5)[0] != 0u) {
+			fail("compaction: the host reset tombstone was dropped");
+		}
+		if (cfg_cal_get(100, &v)) {
+			fail("compaction: the tombstoned key came back");
+		}
 	}
 
 	/* ---- the host's NAM2 name table (cfg_name_get) ----
