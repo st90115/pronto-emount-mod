@@ -1750,7 +1750,7 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	{
 		static uint32_t t_prev;
 		uint32_t now = millis();
-		use28 = 0;  /* exp/afc-staironly: the <500 ms cadence also fires on chained AF-S shots, routing them to the profile servo -- the gold standard ran stair for EVERYTHING */
+		use28 = 1;  /* exp/afc-allprofile: EVERYTHING runs the profile servo -- it is the only controller that crossed the travel fast today; stair/PID crawls at saturated duty and every patch on top of it failed */
 
 		if (cfg == &STOCK) {
 			if (use28) {
