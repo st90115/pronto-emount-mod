@@ -2926,6 +2926,71 @@ int main(void)
 		}
 	}
 
+	/* cfg_cal_del: removes one key, keeps the others and the
+	 * tombstone, and reports absence as success. */
+	{
+		uint16_t v;
+
+		host_cfg_reset();
+		cfg_cal_put(0, 0);              /* host reset tombstone */
+		cfg_cal_put(35, 650);
+		cfg_cal_put(50, 700);
+		if (!cfg_cal_del(35)) {
+			fail("cfg_cal_del(35) failed on a present key");
+		}
+		if (cfg_cal_get(35, &v)) {
+			fail("cfg_cal_del: the deleted key survived");
+		}
+		if (!cfg_cal_get(50, &v) || v != 700) {
+			fail("cfg_cal_del: another key was lost");
+		}
+		if (host_cfg_slot_mem(5)[0] != 0u) {
+			fail("cfg_cal_del: the tombstone was dropped");
+		}
+		if (!cfg_cal_del(28)) {
+			fail("cfg_cal_del(28) failed on an absent key");
+		}
+	}
+
+	/* cfg_cal_del corner cases from review: a duplicated key must lose
+	 * only itself, and a torn pair must not stop the scan (get skips
+	 * torn pairs; del used to break, losing everything behind it). */
+	{
+		uint16_t v;
+
+		host_cfg_reset();
+		cfg_cal_put(35, 650);
+		cfg_cal_put(50, 700);
+		cfg_cal_put(35, 900);           /* duplicate key */
+		if (!cfg_cal_del(35)) {
+			fail("cfg_cal_del(dup): the delete failed");
+		}
+		if (cfg_cal_get(35, &v)) {
+			fail("cfg_cal_del(dup): the duplicated key survived");
+		}
+		if (!cfg_cal_get(50, &v) || v != 700) {
+			fail("cfg_cal_del(dup): another key was lost");
+		}
+
+		host_cfg_reset();
+		cfg_cal_put(35, 650);
+		cfg_cal_put(50, 700);
+		{   /* tear the 50 entry: value word blank, as a cut write */
+			uint32_t *r5 = host_cfg_slot_mem(5);
+
+			r5[3] = 0xFFFFFFFFu;    /* 50's value word (words 2,3) */
+		}
+		if (!cfg_cal_del(35)) {
+			fail("cfg_cal_del(torn): the delete failed");
+		}
+		if (cfg_cal_get(35, &v)) {
+			fail("cfg_cal_del(torn): the target survived");
+		}
+		if (cfg_cal_get(50, &v)) {
+			fail("cfg_cal_del(torn): a torn entry came back");
+		}
+	}
+
 	/* ---- the host's NAM2 name table (cfg_name_get) ----
 	 *
 	 * Written by the ea9up tool, read here to answer message 0x3F.
@@ -3299,6 +3364,11 @@ int main(void)
 			lens_cal_tick(1000);
 			lens_cal_tick(11001);
 			lens_cal_flush();
+			if (!lens_cal_restart) {
+				fail("lens_cal INVALID: window %u closed "
+				     "without a restart -- the user's 10 s "
+				     "blackout cadence broke", i);
+			}
 			lens_cal_boot();        /* next boot */
 		}
 		lens_cal_boot();
@@ -3306,6 +3376,76 @@ int main(void)
 			fail("lens_cal INVALID: the 4th boot serves %u, "
 			     "expected the next candidate 500",
 			     lens_cal_effective_type0(0x14AAu));
+		}
+	}
+
+	/* (g) entry into a slot with a stale winner deletes it: otherwise
+	 * the boot path retires the restarted sweep before its first
+	 * window (the mid-sweep power cut that ended the learning). */
+	{
+		uint16_t v;
+
+		host_cfg_reset();
+		lens_cal_boot();
+		if (!cfg_cal_put(0x14AAu, 900u)) {
+			fail("stale winner: the seed put failed");
+		}
+		lens_cfg_request(0x14AA);
+		lens_cal_entry(EM_CAL_AV);
+		if (!cfg_cal_get(0x14AAu, &v) || v != 900u) {
+			fail("stale winner: entry wrote flash in frame "
+			     "context (deferred delete required)");
+		}
+		lens_cal_flush();
+		if (cfg_cal_get(0x14AAu, &v)) {
+			fail("stale winner: the flush did not delete the "
+			     "old entry (got %u)", v);
+		}
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("stale winner: the restarted sweep does not "
+			     "serve candidate 650");
+		}
+	}
+
+	/* (h) the f/32 gesture landing in the same frame as the final
+	 * window's finish: the armed fin must die with the entry, or the
+	 * flush behind the restarted sweep journals the old best and
+	 * cfg_clears the new sweep's row (review finding). */
+	{
+		unsigned boot, i;
+		uint32_t a;
+		uint16_t cand;
+
+		host_cfg_reset();
+		lens_cal_boot();
+		lens_cfg_request(0x14AA);
+		lens_cal_entry(EM_CAL_AV);
+		for (boot = 0; boot < 9; boot++) {
+			/* a clean window: 8 moves, no faults -> score 0 */
+			for (i = 0; i < 8; i++) {
+				lens_cal_note_move(4000u + 40u * i);
+				lens_cal_tick(1000u + 20u * i);
+			}
+			lens_cal_tick(11001);
+		}
+		/* the sweep just finished -- but before any flush, the
+		 * gesture restarts it */
+		lens_cfg_request(0x14AA);
+		if (!lens_cal_entry(EM_CAL_AV)) {
+			fail("same-frame finish: the entry was refused");
+		}
+		lens_cal_flush();
+		if (!cfg_read2(CFG_TYPE_CAL, &a, &(uint32_t){0})) {
+			fail("same-frame finish: the restarted sweep's row "
+			     "was erased by the old finish");
+		}
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("same-frame finish: the restarted sweep does "
+			     "not serve candidate 650");
+		}
+		if (cfg_cal_get(0x14AAu, &cand)) {
+			fail("same-frame finish: the old best was journaled "
+			     "as a winner (%u)", cand);
 		}
 	}
 

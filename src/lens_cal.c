@@ -47,6 +47,7 @@ static uint16_t s2[2];          /* the stage-2 refinements, frozen at entry */
  * sanctioned. */
 static uint8_t  s_flush_state;  /* the sweep row changed: cfg_write2 due */
 static uint8_t  s_flush_fin;    /* the sweep finished: journal + clear due */
+static uint8_t  s_flush_del;    /* entry restarted a sweep: cfg_cal_del due */
 static uint8_t  s_jrnl_full;    /* the journal row had no room */
 static uint8_t  s_rep_pending;  /* a window closed: report due */
 static uint8_t  s_rep_status;
@@ -161,17 +162,18 @@ static void close_window(void)
 	if (moves < MIN_MOVES) {
 		/* INVALID: the same candidate is served again; three of
 		 * these in a row advance unscored, so a focal the user
-		 * never shoots cannot wedge the sweep. */
-		if (++s_retries >= MAX_RETRIES && advance()) {
-			persist();
-			lens_cal_restart = 1;
-		} else if (s_retries >= MAX_RETRIES) {
+		 * never shoots cannot wedge the sweep.  EVERY window
+		 * close restarts the lens -- the retries included: the
+		 * 10 s blackout is the user's only progress signal, and
+		 * a silent retry reads as "learning finished early"
+		 * (measured: the oversized candidates 300/2200 stall the
+		 * body's focus traffic and the sweep looks dead). */
+		if (++s_retries >= MAX_RETRIES && !advance()) {
 			finish();
-		} else {
-			/* same candidate: no restart is needed */
 		}
 		s_flush_state = 1;
 		s_rep_status = s_retries == 0 ? 2u : 1u;
+		lens_cal_restart = 1;
 		return;
 	}
 
@@ -273,6 +275,16 @@ void lens_cal_boot(void)
  * in flash before the body cuts the power. */
 void lens_cal_flush(void)
 {
+	if (s_flush_del) {
+		s_flush_del = 0;
+		/* entry armed this: a restarted sweep must not carry the
+		 * slot's old winner, or the next boot retires the sweep
+		 * before its first window (measured: a mid-sweep power
+		 * cut silently ended the learning). */
+		if (!cfg_cal_del(s_key)) {
+			s_jrnl_full = 1;
+		}
+	}
 	if (s_flush_state) {
 		s_flush_state = 0;
 		persist();
@@ -324,6 +336,16 @@ int lens_cal_entry(uint16_t av)
 	lens_hw_toggle = 0;
 	s_focal = lens_cfg_selected_focal_mm();
 	s_key = lens_cfg_selected_select_av();
+	/* a stale winner for this slot would have the boot path retire
+	 * the restarted sweep -- arm the deferred delete (flash work
+	 * belongs to flush, never this frame context). */
+	{
+		uint16_t old;
+
+		if (cfg_cal_get(s_key, &old)) {
+			s_flush_del = 1;
+		}
+	}
 	s_idx = 0;
 	s_retries = 0;
 	s_idle = 0;
@@ -335,6 +357,10 @@ int lens_cal_entry(uint16_t av)
 	moves = aborts = retargets = flips = stops = 0;
 	have_target = 0;
 	s_flush_state = 1;
+	/* a finish armed in the same frame (the last window closing as the
+	 * f/32 gesture lands) must not fire in the flush behind this
+	 * entry: its cfg_clear would erase the restarted sweep's row. */
+	s_flush_fin = 0;
 	s_ent_acc = acc;
 	return acc;
 }

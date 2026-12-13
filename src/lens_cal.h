@@ -20,8 +20,10 @@
  * scores the body's focus traffic (see lens_cal.c for the formula);
  * the winner is the lowest score, ties going to the earliest candidate
  * -- the schedule runs nearest the physical anchor first for exactly
- * that reason.  A window with fewer than 6 absolute moves is INVALID
- * and burns a retry; three retries advance unscored.  A sweep left
+ * that reason.  A window with fewer than 3 absolute moves is INVALID
+ * and burns a retry -- but still restarts the lens, so the user sees
+ * one blackout per 10 s window whatever the candidate does; three
+ * retries advance unscored.  A sweep left
  * alone resolves itself after 20 idle boots.
  *
  * WHILE A SWEEP IS ACTIVE for the mounted focal, lens_cal_effective_type0()

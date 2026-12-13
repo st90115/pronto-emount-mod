@@ -141,8 +141,11 @@ int cfg_cal_put(uint16_t key, uint16_t value)
 			uint16_t rk = (uint16_t)r[w];
 			uint16_t rv = (uint16_t)r[w + 1];
 
-			if (r[w] == 0xFFFFFFFFu || r[w + 1] == 0xFFFFFFFFu) {
-				break;
+			if (r[w] == 0xFFFFFFFFu) {
+				break;          /* end of the append region */
+			}
+			if (r[w + 1] == 0xFFFFFFFFu) {
+				continue;       /* torn: like cfg_cal_get, skip */
 			}
 			if (rk == 0) {
 				tomb = 1;
@@ -189,7 +192,7 @@ int cfg_cal_put(uint16_t key, uint16_t value)
 
 			pair[0] = k[i];
 			pair[1] = v[i];
-			cfgp_write(slot, tomb + i * 2, pair, 2);
+			cfgp_write(slot, tomb * 2 + i * 2, pair, 2);
 		}
 		/* read-back: never claim success on a row we cannot read */
 		{
@@ -200,6 +203,78 @@ int cfg_cal_put(uint16_t key, uint16_t value)
 			}
 		}
 		return 1;
+	}
+}
+
+/* Deletes a key the same way put compacts a full row: collect the
+ * latest-wins set, erase, rewrite without the target, tombstone first.
+ * A power cut mid-rewrite loses the whole journal or keeps the old value
+ * -- never a half-deleted key (the erase is one operation). */
+int cfg_cal_del(uint16_t key)
+{
+	unsigned slot = cfg_slot(CFG_TYPE_CALRES);
+	const volatile uint32_t *r = cfgp_row(slot);
+	uint16_t k[CFG_ROW_WORDS / 2], v[CFG_ROW_WORDS / 2];
+	unsigned n = 0, w, i, wout = 0;
+	unsigned tgt = 0xFFFFFFFFu;
+	int tomb = 0;
+
+	if (slot == 0) {
+		return 0;
+	}
+	for (w = 0; w + 2 <= CFG_ROW_WORDS; w += 2) {
+		uint16_t rk = (uint16_t)r[w];
+		uint16_t rv = (uint16_t)r[w + 1];
+
+		if (r[w] == 0xFFFFFFFFu) {
+			break;                  /* end of the append region */
+		}
+		if (r[w + 1] == 0xFFFFFFFFu) {
+			continue;               /* torn: like cfg_cal_get, skip */
+		}
+		if (rk == 0) {
+			tomb = 1;
+			continue;
+		}
+		for (i = 0; i < n; i++) {
+			if (k[i] == rk) {
+				v[i] = rv;
+				break;
+			}
+		}
+		if (i == n) {
+			k[n] = rk;
+			v[n] = rv;
+			n++;
+		}
+		if (rk == key) {
+			tgt = i;                /* the entry's index either way */
+		}
+	}
+	if (tgt == 0xFFFFFFFFu) {
+		return 1;               /* nothing to delete */
+	}
+	cfgp_erase(slot);
+	if (tomb) {
+		uint32_t t[2] = { 0u, 0u };
+
+		cfgp_write(slot, 0, t, 2);
+	}
+	for (i = 0; i < n; i++) {
+		uint32_t pair[2];
+
+		if (i == tgt) {
+			continue;
+		}
+		pair[0] = k[i];
+		pair[1] = v[i];
+		cfgp_write(slot, tomb * 2 + wout * 2, pair, 2);
+		wout++;
+	}
+	{
+		uint16_t chk;
+
+		return !cfg_cal_get(key, &chk);
 	}
 }
 
