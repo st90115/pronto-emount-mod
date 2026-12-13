@@ -1738,24 +1738,28 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	here  = abs_encoder_track();
 	delta = want - here;
 
-	{   /* exp: AF-C vs AF-S get different arrival gates.  At 600 the
-		 * AF-C loop ping-ponged around focus on both lenses (the body
-		 * treats momentum overshoot as real error and re-corrects),
-		 * so the streaming loop takes the accurate 400 gate.  AF-S is
-		 * the opposite trade: the photo follows the confirm, and the
-		 * five-tick hold bounds the drift, so the fast 600 gate buys
-		 * AF-S its speed back.  The body-move path passes &STOCK;
-		 * steer through a mutable copy. */
+	static const struct servo_cfg AFC = {   /* the 2026-12-11 era: the
+		/* smooth AF-C the user remembers.  Values mirror STOCK pre-tune. */
+		.stop_ms = 30, .v_arrive = 300, .arrive_steps = 3,
+		.stair_scale = 400, .duty_floor = 200, .tolerance = 8,
+	};
+	{   /* exp: AF-C vs AF-S get different presets, chosen by target
+		 * cadence.  Targets streaming <500 ms apart are the continuous
+		 * loop -- it takes the 2.8.0-era smooth set (tag 2.8.0 had the
+		 * AF-C the user remembers; which knob regressed is exactly
+		 * what this A/B decides).  An isolated target is AF-S -- it
+		 * keeps the tuned fast set.  The body-move path passes
+		 * &STOCK; steer through a mutable copy. */
 		static struct servo_cfg live;
 		static uint32_t t_prev;
 		uint32_t now = millis();
-		uint16_t va  = (t_prev && (uint32_t)(now - t_prev) < 500u)
-		               ? 400u : 600u;
+		uint8_t  afc = (t_prev && (uint32_t)(now - t_prev) < 500u);
 
 		if (cfg == &STOCK) {
-			live      = STOCK;
-			live.v_arrive = va;
-			cfg       = &live;
+			live      = afc ? AFC : STOCK;
+			if (afc) {
+				cfg = &live;
+			}
 		}
 		t_prev = now;
 	}
