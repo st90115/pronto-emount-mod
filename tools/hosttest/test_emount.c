@@ -1716,118 +1716,79 @@ int main(void)
 		}
 	}
 
-	/* --- message 0x06 payload[0..3], [20..21], as Yongnuo builds them -- */
-	{
-		int before;
-		const uint8_t *f;
+		/* --- message 0x06 payload[0..3], [20..21], the STOCK semantics --
+		 *
+		 * Both position fields carry the latest encoder poll (g_pos_now,
+		 * no frame latch, no forecast: the latched-and-forecast pair fed
+		 * the body's AF loop a stale lead term and it ping-ponged, shot
+		 * to shot).  At rest pl[2..3] still holds the first rest frame's
+		 * value: the body takes 13 unchanged frames as end-of-Drive. */
+		{
+			int before;
+			const uint8_t *f;
 
 #define SEND06(pos_after) do { \
-		em_set_focus_position((pos_after), (pos_after)); \
-		before = sent_n; em_poll(); f = sent[before + 1]; } while (0)
+			em_set_focus_position((pos_after), (pos_after)); \
+			before = sent_n; em_poll(); f = sent[before + 1]; } while (0)
 #define POS(off) ((uint16_t)(f[off] | (f[(off) + 1] << 8)))
 
-		/* pl[20..21] is the position at the frame sync; at rest pl[2..3]
-		 * is the same position, whatever target was reported. */
-		em_set_motor(0);
-		em_set_focus_position(5000, 5060);
-		host_frame_sync();
-		em_sample_position(5000);
-		em_set_focus_position(5040, 5100);
-		before = sent_n; em_poll(); f = sent[before + 1];
-		if (POS(0x1A) != 5000 || POS(0x08) != 5000) {
-			fail("at rest pl[20..21] %u pl[2..3] %u, want 5000 5000",
-			     POS(0x1A), POS(0x08));
-		}
-		/* Running, starting from rest (no eighths sampled, so no speed):
-		 * the latch plus the bound -- the starting acceleration 11.4/26
-		 * units/ms^2 held up to the 6.25 cap, 17 ms: 6.25*17 - 6.25^2 *
-		 * 26 / (2 * 11.4) = 61.8 -- against about 52 the plant really
-		 * covers.  Not the last frame's +40 at constant speed, which is
-		 * what falls behind while the mechanism accelerates. */
-		em_set_forecast_model(6250u, 11431u, 26u);
-		em_frame_period_ms = 17u;
-		em_set_motor(1);
-		host_frame_sync();
-		em_sample_position(5040);
-		em_set_focus_position(5050, 5300);
-		before = sent_n; em_poll(); f = sent[before + 1];
-		if (POS(0x1A) != 5040 || POS(0x08) != 5040 + 62) {
-			fail("from rest pl[20..21] %u pl[2..3] %u, want 5040 5102",
-			     POS(0x1A), POS(0x08));
-		}
-		host_frame_sync();
-		em_sample_position(5080);
-		em_set_focus_position(5090, 5100);
-		before = sent_n; em_poll(); f = sent[before + 1];
-		if (POS(0x08) != 5100) {
-			fail("forecast %u passed the target 5100", POS(0x08));
-		}
-		/* Moving away from the target: no forecast past where it is. */
-		em_set_motor(-1);
-		host_frame_sync();
-		em_sample_position(5060);
-		em_set_focus_position(5060, 5300);
-		before = sent_n; em_poll(); f = sent[before + 1];
-		if (POS(0x08) != 5060) {
-			fail("forecast %u turned back from 5060", POS(0x08));
-		}
-		em_set_motor(0);
-		/* A frame sync after the last report latches that report. */
-		em_set_focus_position(5200, 5200);
-		host_frame_sync();
-		before = sent_n; em_poll(); f = sent[before + 1];
-		if (POS(0x1A) != 5200 || POS(0x08) != 5200) {
-			fail("unlatched frame sync sent %u %u, want 5200 5200",
-			     POS(0x1A), POS(0x08));
-		}
-		/* Still at rest, the encoder jitters: pl[20..21] follows it,
-		 * pl[2..3] holds the position it took on the first rest frame. */
-		em_set_focus_position(5203, 5203);
-		host_frame_sync();
-		before = sent_n; em_poll(); f = sent[before + 1];
-		em_set_focus_position(5198, 5198);
-		host_frame_sync();
-		before = sent_n; em_poll(); f = sent[before + 1];
-		if (POS(0x1A) != 5198 || POS(0x08) != 5200) {
-			fail("at rest with jitter sent %u %u, want 5198 5200",
-			     POS(0x1A), POS(0x08));
-		}
-		/* At cruise: a frame sampled in eighths at 6 units/ms.  The
-		 * forecast is the cruise distance, 6.25 x 17 = 106, not more
-		 * than a few units past it -- and not less than the 102 the
-		 * mechanism really covers. */
-		em_set_motor(1);
-		host_frame_sync();
-		em_sample_position(5000);
-		{
-			unsigned t;
-
-			for (t = 1; t <= 16; t++) {
-				host_millis += 1;
-				em_sample_position((int32_t)(5000 + 6 * t));
+			/* At rest: pl[20..21] follows the fresh position;
+			 * pl[2..3] holds the first rest frame's value. */
+			em_set_motor(0);
+			em_set_focus_position(5000, 5060);
+			host_frame_sync();
+			before = sent_n; em_poll(); f = sent[before + 1];
+			em_sample_position(5040);
+			em_set_focus_position(5040, 5100);
+			host_frame_sync();
+			before = sent_n; em_poll(); f = sent[before + 1];
+			if (POS(0x1A) != 5040 || POS(0x08) != 5000) {
+				fail("at rest pl[20..21] %u pl[2..3] %u, want 5040 5000",
+				     POS(0x1A), POS(0x08));
 			}
-			host_millis += 1;
-		}
-		em_set_focus_position(5102, 5600);
-		host_frame_sync();
-		before = sent_n; em_poll(); f = sent[before + 1];
-		if (POS(0x1A) != 5102 || POS(0x08) < 5102 + 102
-		    || POS(0x08) > 5102 + 110) {
-			fail("at cruise pl[20..21] %u pl[2..3] %u, want 5102 5204..5212",
-			     POS(0x1A), POS(0x08));
-		}
-		/* A forecast is clamped into the advertised travel. */
-		em_set_motor(1);
-		host_frame_sync();
-		em_sample_position(5000);
-		host_frame_sync();
-		em_sample_position(5600);
-		em_set_focus_position(5600, 99999);
-		before = sent_n; em_poll(); f = sent[before + 1];
-		if (POS(0x08) != ENC_TRAVEL_HI) {
-			fail("pl[2..3] was not clamped (%u)", POS(0x08));
-		}
-		em_set_motor(0);
+			/* Running: both fields are the fresh position -- no
+			 * forecast term in pl[2..3]. */
+			em_set_motor(1);
+			host_frame_sync();
+			em_sample_position(5050);
+			em_set_focus_position(5050, 5300);
+			before = sent_n; em_poll(); f = sent[before + 1];
+			if (POS(0x1A) != 5050 || POS(0x08) != 5050) {
+				fail("running pl[20..21] %u pl[2..3] %u, want 5050 5050",
+				     POS(0x1A), POS(0x08));
+			}
+			host_frame_sync();
+			em_sample_position(5090);
+			em_set_focus_position(5090, 5100);
+			before = sent_n; em_poll(); f = sent[before + 1];
+			if (POS(0x08) != 5090) {
+				fail("running pl[2..3] %u, want the fresh 5090",
+				     POS(0x08));
+			}
+			/* The position is clamped into the advertised travel. */
+			host_frame_sync();
+			em_sample_position(5600);
+			em_set_focus_position(99999, 99999);
+			before = sent_n; em_poll(); f = sent[before + 1];
+			if (POS(0x08) != ENC_TRAVEL_HI) {
+				fail("pl[2..3] was not clamped (%u)", POS(0x08));
+			}
+			em_set_motor(0);
+
+			/* Still at rest, the encoder jitters: pl[20..21] follows
+			 * it, pl[2..3] holds the position it took on the first
+			 * rest frame. */
+			em_set_focus_position(5203, 5203);
+			host_frame_sync();
+			before = sent_n; em_poll(); f = sent[before + 1];
+			em_set_focus_position(5198, 5198);
+			host_frame_sync();
+			before = sent_n; em_poll(); f = sent[before + 1];
+			if (POS(0x1A) != 5198 || POS(0x08) != 5203) {
+				fail("at rest with jitter sent %u %u, want 5198 5203",
+				     POS(0x1A), POS(0x08));
+			}
+			em_set_motor(0);
 
 		/* pl[0..1]: idle, running each way. */
 		em_set_motor(0);  host_frame_sync(); SEND06(4800);
@@ -1940,11 +1901,12 @@ int main(void)
 			int before = sent_n;
 
 			em_poll();
-			if (sent_n > before + 1
-			    && (sent[before + 1][0x1A] | (sent[before + 1][0x1B] << 8))
-			       != 4800 + 2 * 60) {
-				fail("pl[20..21] is not the position at the sync");
+			if (sent_n <= before + 1) {
+				fail("no 0x06 with the trace");
 			}
+			/* 0x1A used to assert the sync-latched position here;
+			 * the position fields are the fresh poll now (see the
+			 * STOCK-semantics block above). */
 		}
 
 		/* A blocking step: no reading from 4 to 16 ms.  The eighths in
@@ -1982,17 +1944,11 @@ int main(void)
 			int before = sent_n;
 
 			em_poll();
-			if (sent_n > before + 1) {
-				const uint8_t *g = sent[before + 1];
-				unsigned at = g[0x1A] | (g[0x1B] << 8);
-
-				if (at != 4960 + 40) {
-					fail("a late reading latched %u, want %u at the sync",
-					     at, 4960 + 40);
-				}
-			} else {
+			if (sent_n <= before + 1) {
 				fail("no 0x06 after the late reading");
 			}
+			/* 0x1A used to assert the sync-time latch here; the
+			 * position fields are the fresh poll now. */
 		}
 		for (k = 0; k < 7; k++) {
 			if ((int8_t)h[k] != -5) {
@@ -2016,17 +1972,11 @@ int main(void)
 			em_set_motor(1);
 			em_poll();
 			em_set_motor(0);
-			if (sent_n > before + 1) {
-				const uint8_t *g = sent[before + 1];
-				unsigned at = g[0x1A] | (g[0x1B] << 8);
-
-				if (at != 5006 + 2 * 19) {
-					fail("projected latch %u, want %u", at,
-					     5006 + 2 * 19);
-				}
-			} else {
+			if (sent_n <= before + 1) {
 				fail("no 0x06 for the projected latch");
 			}
+			/* 0x1A used to assert the projected latch here; the
+			 * position fields are the fresh poll now. */
 		}
 
 		/* Reading every 0.1 ms through a 30 ms frame, the longest one:
@@ -2947,6 +2897,126 @@ int main(void)
 		}
 		if (!cfg_cal_get(35, &v) || v != 900) {
 			fail("cfg_cal_get(35): the torn entry damaged another");
+		}
+
+		/* A FULL row must compact, not fail: latest entry per key
+		 * survives, the host's reset tombstone stays at the front,
+		 * and the new key lands.  32 distinct keys fill the row. */
+		host_cfg_reset();
+		unsigned ci;
+		for (ci = 0; ci < 31; ci++) {
+			cfg_cal_put((uint16_t)(100 + ci), (uint16_t)ci);
+		}
+		host_cfg_slot_mem(5)[0] = 0u;   /* tombstone the first key */
+		if (!cfg_cal_put(35, 650)) {
+			fail("cfg_cal_put on a full row failed -- no compaction");
+		}
+		if (!cfg_cal_get(35, &v) || v != 650) {
+			fail("compaction: the new key did not land (got %d/%u)",
+			     cfg_cal_get(35, &v), v);
+		}
+		if (!cfg_cal_get(130, &v) || v != 30) {
+			fail("compaction: an unrelated key was lost");
+		}
+		if (host_cfg_slot_mem(5)[0] != 0u) {
+			fail("compaction: the host reset tombstone was dropped");
+		}
+		if (cfg_cal_get(100, &v)) {
+			fail("compaction: the tombstoned key came back");
+		}
+	}
+
+	/* ---- the host's NAM2 name table (cfg_name_get) ----
+	 *
+	 * Written by the ea9up tool, read here to answer message 0x3F.
+	 * Row 6+: [NAM2, up to 3 x (focal word, 64 name bytes)]. */
+	{
+		uint32_t *r6 = host_cfg_slot_mem(6);
+		uint32_t *r7 = host_cfg_slot_mem(7);
+		char name[64];
+		unsigned i;
+
+		host_cfg_reset();
+
+		/* "Sigma 45" in slot 6's first entry, focal 45 mm: name
+		 * bytes packed four per word, little-endian, then 0xFF. */
+		r6[0] = CFG_TYPE_NAME;
+		r6[1] = 45u;
+		for (i = 0; i < 16u; i++) {
+			unsigned byte = i < 8u ? (uint8_t)"Sigma 45" [i] : 0xFFu;
+			r6[2 + i / 4u] = (r6[2 + i / 4u] & ~(0xFFu << (8u * (i % 4u))))
+			                 | (byte << (8u * (i % 4u)));
+		}
+		/* an empty-name entry: focal down, name never -- reads absent */
+		r6[1 + 17u] = 35u;
+		/* "Voigt 35" in slot 7's first entry, focal 35 mm. */
+		r7[0] = CFG_TYPE_NAME;
+		r7[1] = 35u;
+		for (i = 0; i < 16u; i++) {
+			unsigned byte = i < 8u ? (uint8_t)"Voigt 35" [i] : 0xFFu;
+			r7[2 + i / 4u] = (r7[2 + i / 4u] & ~(0xFFu << (8u * (i % 4u))))
+			                 | (byte << (8u * (i % 4u)));
+		}
+
+		if (!cfg_name_get(45, name) || strcmp(name, "Sigma 45") != 0) {
+			fail("cfg_name_get(45): got %d / '%s'",
+			     cfg_name_get(45, name), name);
+		}
+		if (!cfg_name_get(35, name) || strcmp(name, "Voigt 35") != 0) {
+			fail("cfg_name_get(35): got %d / '%s'",
+			     cfg_name_get(35, name), name);
+		}
+		if (cfg_name_get(28, name)) {
+			fail("cfg_name_get(28): a focal with no name read as set");
+		}
+		if (cfg_name_get(24, name)) {
+			fail("cfg_name_get(24): the empty-name entry read as set");
+		}
+
+		/* the firmware's own cfg_write must not touch the name rows */
+		cfg_write(CFG_TYPE_HW, 2u);
+		r6 = host_cfg_slot_mem(6);
+		if (r6[0] != CFG_TYPE_NAME) {
+			fail("cfg_write: erased the host's name row");
+		}
+	}
+
+	/* ---- the host's DFS2 scale table (cfg_scale_get) ----
+	 *
+	 * Row 15: [DFS2, {focal u32, scale u32} ...]; a scale of 0, a torn
+	 * entry, or a blank row all read as not recorded. */
+	{
+		uint32_t *r = host_cfg_slot_mem(15);
+		uint16_t v;
+
+		host_cfg_reset();
+		if (cfg_scale_get(35, &v)) {
+			fail("cfg_scale_get(35): a blank row read as set");
+		}
+
+		r[0] = CFG_TYPE_SCALE;
+		r[1] = 35u; r[2] = 21u;              /* 35 mm -> 21 */
+		r[3] = 50u; r[4] = 0xFFFFFFFFu;      /* torn: scale never */
+		r[5] = 85u; r[6] = 0u;               /* explicit 0 = not recorded */
+
+		if (!cfg_scale_get(35, &v) || v != 21) {
+			fail("cfg_scale_get(35): got %d / %u",
+			     cfg_scale_get(35, &v), v);
+		}
+		if (cfg_scale_get(50, &v)) {
+			fail("cfg_scale_get(50): the torn entry read as set");
+		}
+		if (cfg_scale_get(85, &v)) {
+			fail("cfg_scale_get(85): the explicit 0 read as set");
+		}
+		if (cfg_scale_get(28, &v)) {
+			fail("cfg_scale_get(28): an absent focal read as set");
+		}
+
+		/* the firmware's own cfg_write must not touch the scale row */
+		cfg_write(CFG_TYPE_HW, 2u);
+		if (host_cfg_slot_mem(15)[0] != CFG_TYPE_SCALE) {
+			fail("cfg_write: erased the host's scale row");
 		}
 	}
 

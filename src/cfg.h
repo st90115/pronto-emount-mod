@@ -39,8 +39,10 @@
  * v2 the best score so far. */
 #define CFG_TYPE_CAL    CFG_FOURCC('C', 'A', 'L', '2')
 
-/* Per-focal calibration winners, an append-only journal: entries of two
- * words, {focal u16, value u16}, the latest entry for a focal winning.
+/* Per-slot calibration winners, an append-only journal: entries of two
+ * words, {key u16, value u16}, keyed by the slot's dial select_av (>4095)
+ * -- a slot keeps its calibration when the host patches its focal.  Old
+ * entries keyed by focal (<1000) can never collide and read as absent.
  * No type word -- the entries describe themselves, from word 0.  The row
  * is erased once and then only appended to -- NOR programming clears
  * bits, so an append needs no erase and a torn entry reads as blank. */
@@ -79,11 +81,23 @@ void cfg_clear(uint32_t type);
 int  cfg_read2(uint32_t type, uint32_t *v1, uint32_t *v2);
 void cfg_write2(uint32_t type, uint32_t v1, uint32_t v2);
 
-/* The CALR journal.  put appends {focal, value} to the row (latest wins)
+/* The CALR journal.  put appends {key, value} to the row (latest wins)
  * and returns 1; 0 = the row is full -- the caller must surface that,
- * not swallow it.  get scans for the last entry of `focal`, 0 = none. */
-int  cfg_cal_put(uint16_t focal, uint16_t value);
-int  cfg_cal_get(uint16_t focal, uint16_t *value);
+ * not swallow it.  get scans for the last entry of `key`, 0 = none. */
+int  cfg_cal_put(uint16_t key, uint16_t value);
+int  cfg_cal_get(uint16_t key, uint16_t *value);
+
+/* The host's NAM2 name table (CFG_TYPE_NAME, rows 6..14): copies the name
+ * recorded for `focal` into `out` (NUL-terminated, at most 63 chars + NUL;
+ * `out` needs 64 bytes) and returns 1; 0 = no name for that focal.  The
+ * table is host-written; the firmware only reads it. */
+int  cfg_name_get(uint16_t focal, char *out);
+
+/* The host's DFS2 scale table (CFG_TYPE_SCALE, row 15): the one-shot
+ * defocus scale recorded for `focal` and returns 1; 0 = none recorded
+ * (the caller falls back to its compiled-in table).  Host-written; the
+ * firmware only reads it. */
+int  cfg_scale_get(uint16_t focal, uint16_t *value);
 
 /* The host's NAM2 name table (CFG_TYPE_NAME, rows 6..14): copies the name
  * recorded for `focal` into `out` (NUL-terminated, at most 63 chars + NUL;

@@ -7,6 +7,7 @@
 #include "cfg.h"
 #include "emount.h"
 #include "lens_cfg.h"
+#include "lens_table.h"
 
 #define WINDOW_MS    10000u
 #define MIN_MOVES    3u          /* fewer: INVALID, the candidate is retried.  Was 6: an
@@ -30,6 +31,7 @@ static const uint16_t stage1[STAGE1_N] = { 650, 500, 900, 1200, 1600, 300, 2200 
 
 static uint8_t  sweep;          /* a sweep is in flight */
 static uint16_t s_focal;        /* the focal the sweep is bound to, mm */
+static uint16_t s_key;          /* the journal key: the slot's select_av */
 static uint8_t  s_idx;          /* 0..SCHEDULE_N-1: the candidate being served */
 static uint8_t  s_retries;      /* consecutive INVALID windows */
 static uint8_t  s_idle;         /* consecutive boots with no scored window */
@@ -220,14 +222,25 @@ void lens_cal_boot(void)
 		return;
 	}
 	unpack(v1, v2);
+	/* the journal key must be the SWEPT slot's, not whichever slot is
+	 * selected now: the dial may have moved while powered off.  Bind it
+	 * through the persisted s_focal; if that focal was since patched
+	 * away, the sweep's identity is unrecoverable -- retire it. */
+	s_key = 0;
+	for (unsigned i = 0; i < LENS_TABLE_N; i++) {
+		if (lens_table[i].focal_mm == s_focal) {
+			s_key = lens_table[i].select_av;
+			break;
+		}
+	}
 	{
 		uint16_t v;
 
-		/* a winner already journaled for this focal: the resumed
+		/* a winner already journaled for this key: the resumed
 		 * sweep has nothing left to find, and its window-close
 		 * lens restarts would hijack ordinary shooting (measured:
 		 * the AFS black screen).  Retire it. */
-		if (cfg_cal_get(s_focal, &v)) {
+		if (s_key == 0 || cfg_cal_get(s_key, &v)) {
 			cfg_clear(CFG_TYPE_CAL);
 			sweep = 0;
 			return;
@@ -246,7 +259,7 @@ void lens_cal_boot(void)
 		/* left alone for too long: keep the best so far, if any
 		 * window ever scored, and stop. */
 		if (s_best_score != SCORE_CAP) {
-			cfg_cal_put(s_focal, s_best);
+			cfg_cal_put(s_key, s_best);
 		}
 		cfg_clear(CFG_TYPE_CAL);
 		sweep = 0;
@@ -267,7 +280,7 @@ void lens_cal_flush(void)
 	if (s_flush_fin) {
 		s_flush_fin = 0;
 		if (s_best_score != SCORE_CAP) {
-			if (!cfg_cal_put(s_focal, s_best)) {
+			if (!cfg_cal_put(s_key, s_best)) {
 				s_jrnl_full = 1;
 			}
 		}
@@ -276,15 +289,41 @@ void lens_cal_flush(void)
 	report_emit();
 }
 
+static uint8_t  s_ent_pend;     /* exp diag: an entry attempt to page */
+static uint16_t s_ent_av;
+static uint8_t  s_ent_acc;
+
+uint8_t lens_cal_entry_pend(uint16_t *av, uint8_t *acc)
+{
+	uint8_t x = s_ent_pend;
+
+	s_ent_pend = 0;
+	*av  = s_ent_av;
+	*acc = s_ent_acc;
+	return x;
+}
+
 int lens_cal_entry(uint16_t av)
 {
-	if (av != EM_CAL_AV || sweep) {
+	int acc;
+
+	s_ent_pend = 1;
+	s_ent_av   = av;
+	if (av != EM_CAL_AV) {
+		s_ent_acc = 0;
 		return 0;
 	}
+	/* a sweep still in flight no longer refuses the gesture: f/32 now
+	 * RESTARTS it from candidate 0.  The old refusal silently wedged
+	 * recalibration behind an unfinished sweep -- two sessions lost to
+	 * that (trail 220019/213048 era; the 2026-12-12 exit-pupil run
+	 * could never re-enter after its first aborted attempt). */
+	acc = 1;
 	/* the gesture must not also flip the hardware version (main.c
 	 * commits both through the same restart path). */
 	lens_hw_toggle = 0;
 	s_focal = lens_cfg_selected_focal_mm();
+	s_key = lens_cfg_selected_select_av();
 	s_idx = 0;
 	s_retries = 0;
 	s_idle = 0;
@@ -296,17 +335,18 @@ int lens_cal_entry(uint16_t av)
 	moves = aborts = retargets = flips = stops = 0;
 	have_target = 0;
 	s_flush_state = 1;
-	return 1;
+	s_ent_acc = acc;
+	return acc;
 }
 
-uint16_t lens_cal_effective_type0(uint16_t focal_mm)
+uint16_t lens_cal_effective_type0(uint16_t key)
 {
 	uint16_t v;
 
-	if (sweep && focal_mm == s_focal) {
+	if (sweep && key == s_key) {
 		return candidate(s_idx);
 	}
-	if (cfg_cal_get(focal_mm, &v)) {
+	if (cfg_cal_get(key, &v)) {
 		return v;
 	}
 	return 0;

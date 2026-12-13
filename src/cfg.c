@@ -97,9 +97,9 @@ void cfg_write2(uint32_t type, uint32_t v1, uint32_t v2)
 }
 
 /* The journal: entries of two words appended into slot 5's row, latest
- * entry for a focal winning.  An entry is present when both words are not
- * blank, so a write cut off after the focal reads as absent. */
-int cfg_cal_put(uint16_t focal, uint16_t value)
+ * entry for a key winning.  An entry is present when both words are not
+ * blank, so a write cut off after the key reads as absent. */
+int cfg_cal_put(uint16_t key, uint16_t value)
 {
 	unsigned slot = cfg_slot(CFG_TYPE_CALRES);
 	const volatile uint32_t *r = cfgp_row(slot);
@@ -114,16 +114,95 @@ int cfg_cal_put(uint16_t focal, uint16_t value)
 			break;
 		}
 	}
-	if (w + 2 > CFG_ROW_WORDS) {
-		return 0;                   /* full -- the caller must say so */
+	if (w + 2 <= CFG_ROW_WORDS) {
+		e[0] = key;
+		e[1] = value;
+		cfgp_write(slot, w, e, 2);
+		return 1;
 	}
-	e[0] = focal;
-	e[1] = value;
-	cfgp_write(slot, w, e, 2);
-	return 1;
+
+	/* FULL.  The row is append-only by design, but a full row makes
+	 * every later calibration save fail silently -- measured as the
+	 * 2026-12-12 35 mm sweep whose winner never reached the journal.
+	 * Compact in place: erase, then rewrite the latest entry per key,
+	 * preserving the host's reset tombstone (a key-0 pair marks where
+	 * a host reset happened; dropping it would re-expose the entries
+	 * the reset had buried).  A power cut mid-rewrite degrades to "no
+	 * journal" or "the previous value" -- never to a wrong value for
+	 * the key being written, because that pair is written last and
+	 * verified by read-back. */
+	{
+		uint16_t k[CFG_ROW_WORDS / 2], v[CFG_ROW_WORDS / 2];
+		unsigned n = 0, i;
+		int tomb = 0;
+
+		for (w = 0; w + 2 <= CFG_ROW_WORDS; w += 2) {
+			uint16_t rk = (uint16_t)r[w];
+			uint16_t rv = (uint16_t)r[w + 1];
+
+			if (r[w] == 0xFFFFFFFFu || r[w + 1] == 0xFFFFFFFFu) {
+				break;
+			}
+			if (rk == 0) {
+				tomb = 1;
+				continue;
+			}
+			for (i = 0; i < n; i++) {
+				if (k[i] == rk) {
+					v[i] = rv;
+					break;
+				}
+			}
+			if (i == n) {
+				k[n] = rk;
+				v[n] = rv;
+				n++;
+			}
+		}
+		for (i = 0; i < n; i++) {
+			if (k[i] == key) {
+				v[i] = value;
+				break;
+			}
+		}
+		if (i == n) {
+			/* the tombstone, when present, holds one pair too */
+			unsigned cap = CFG_ROW_WORDS / 2 - (unsigned)tomb;
+
+			if (n >= cap) {
+				return 0;   /* more distinct keys than the row holds */
+			}
+			k[n] = key;
+			v[n] = value;
+			n++;
+		}
+
+		cfgp_erase(slot);
+		if (tomb) {
+			uint32_t t[2] = { 0u, 0u };
+
+			cfgp_write(slot, 0, t, 2);
+		}
+		for (i = 0; i < n; i++) {
+			uint32_t pair[2];
+
+			pair[0] = k[i];
+			pair[1] = v[i];
+			cfgp_write(slot, tomb + i * 2, pair, 2);
+		}
+		/* read-back: never claim success on a row we cannot read */
+		{
+			uint16_t chk;
+
+			if (!cfg_cal_get(key, &chk) || chk != value) {
+				return 0;
+			}
+		}
+		return 1;
+	}
 }
 
-int cfg_cal_get(uint16_t focal, uint16_t *value)
+int cfg_cal_get(uint16_t key, uint16_t *value)
 {
 	unsigned slot = cfg_slot(CFG_TYPE_CALRES);
 	const volatile uint32_t *r = cfgp_row(slot);
@@ -141,7 +220,7 @@ int cfg_cal_get(uint16_t focal, uint16_t *value)
 		if (r[w + 1] == 0xFFFFFFFFu) {
 			continue;           /* torn: focal down, value never */
 		}
-		if ((uint16_t)r[w] == focal) {
+		if ((uint16_t)r[w] == key) {
 			best = (uint16_t)r[w + 1];
 			found = 1;
 		}

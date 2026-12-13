@@ -335,6 +335,30 @@ volatile uint8_t  em_restart_due;
 static uint8_t    g_m1b_open;    /* a 0x1B arrived; the next 0x0A ends the capture */
 static uint8_t    g_cal_seen;    /* the last 0x1B was f/32: the capture ends into lens_cal entry */
 volatile uint16_t em_m03_aperture;
+uint16_t em_ap_hist_v[6];
+uint16_t em_ap_hist_c[6];
+uint8_t  em_ap_hist_n, em_ap_hist_ovf;
+uint8_t  em_ap_ring_ch, em_ap_ring_n;   /* exp diag: iris-command histogram */
+
+static void ap_hist_add(uint16_t v)
+{
+	unsigned i;
+	for (i = 0; i < em_ap_hist_n; i++) {
+		if (em_ap_hist_v[i] == v) {
+			if (em_ap_hist_c[i] != 0xFFFFu) {
+				em_ap_hist_c[i]++;
+			}
+			return;
+		}
+	}
+	if (em_ap_hist_n < 6) {
+		em_ap_hist_v[em_ap_hist_n] = v;
+		em_ap_hist_c[em_ap_hist_n] = 1;
+		em_ap_hist_n++;
+	} else {
+		em_ap_hist_ovf = 1;
+	}
+}
 volatile uint16_t em_m03_n;
 volatile uint8_t  em_focus_mf;
 static uint8_t    g_mf_run;      /* consecutive 0x81 frames, to EM_MF_FRAMES */
@@ -1315,6 +1339,11 @@ static void em_frame_in(const uint8_t *rx, uint16_t n)
 		 * a body ever commands an aperture this device does not have,
 		 * which is the only reason the channel matters here. */
 		em_aperture_req = (uint16_t)rx[6] | ((uint16_t)rx[7] << 8);
+		{   /* exp diag: iris-command histogram (channel 1) */
+			ap_hist_add(em_aperture_req);
+			em_ap_ring_ch |= 1;
+			em_ap_ring_n++;
+		}
 
 		/* STOCK'S DYNAMIC BEHAVIOUR: the reply echoes the request,
 		 * and 0x05's aperture never leaves its constant -- no walk,
@@ -1367,6 +1396,11 @@ static void em_frame_in(const uint8_t *rx, uint16_t n)
 	 * 6 header + 7 payload bytes needs 6 + 7 + 3 = 16. */
 	if (rx[3] != EM_CLASS_INIT && rx[5] == 0x03u && n >= 16) {
 		em_m03_aperture = (uint16_t)rx[11] | ((uint16_t)rx[12] << 8);
+		{   /* exp diag: iris-command histogram (channel 2) */
+			ap_hist_add(em_m03_aperture);
+			em_ap_ring_ch |= 2;
+			em_ap_ring_n++;
+		}
 		/* the dial on the 0x03 channel arms the same calibration
 		 * gesture the 0x1B does -- bodies like the A7M3 report the
 		 * dial only here */
@@ -2089,20 +2123,23 @@ static void status06_focus(void)
 	}
 	put16(em_msg_06, EM06_DEFOCUS, em_defocus_scale_dynamic());
 	/* A frame sync with no reading after it yet: latch now, projecting the
-	 * last readings a little past the edge (ring_interp). */
+	 * last readings a little past the edge (ring_interp).  The latch still
+	 * feeds the direction/trace fields; only the two position fields
+	 * stopped reading it. */
 	if (g_sub_vd != em_vd_edges) {
 		latch_frame();
 	}
-	put16(em_msg_06, EM06_POS_B, g_sub[0]);
+	/* THE STOCK'S FRESHNESS (stock FUN_00008cc0 reads the encoder right
+	 * before each reply): the body's AF loop computed on a frame-latched
+	 * position ping-pongs (period-2 front/back alternation, shot to
+	 * shot).  g_pos_now is the latest encoder poll, at most one control
+	 * loop old -- report it, not the frame latch. */
+	put16(em_msg_06, EM06_POS_B, g_pos_now);
 	{
-		int32_t at   = g_sub[0];
-		int32_t left = (int32_t)g_pos_target - at;
-		int32_t d    = m ? forecast06(left, m) : 0;
-
 		if (m) {
 			uint16_t pa;
 			g_pos_rest_held = 0;
-			pa = clamp_travel(at + d);
+			pa = g_pos_now;
 			put16(em_msg_06, EM06_POS_A, pa);
 			g_posA_sent  = pa;
 			g_posA_valid = 1;
@@ -2112,7 +2149,7 @@ static void status06_focus(void)
 			 * pl[2..3].  The body takes 13 frames of an unchanged
 			 * pl[2..3] as the end of a Drive (msg_0x06.md). */
 			if (!g_pos_rest_held) {
-				g_pos_rest      = (uint16_t)at;
+				g_pos_rest      = (uint16_t)g_pos_now;
 				g_pos_rest_held = 1;
 			}
 			put16(em_msg_06, EM06_POS_A, g_pos_rest);
@@ -2175,13 +2212,15 @@ static volatile uint8_t g_event_code[EM_EVENT_Q];
 static volatile uint8_t g_event_param[EM_EVENT_Q];
 static volatile uint8_t g_event_n;
 
-void em_post_event(uint8_t code, uint8_t param)
+uint8_t em_post_event(uint8_t code, uint8_t param)
 {
 	if (g_event_n < EM_EVENT_Q) {
 		g_event_code[g_event_n]  = code;
 		g_event_param[g_event_n] = param;
 		g_event_n++;
+		return 1;
 	}
+	return 0;       /* queue full: the caller must not treat it as sent */
 }
 
 /* The answers waiting to ride in the next tail, already converted. */
