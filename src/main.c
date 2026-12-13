@@ -1738,18 +1738,19 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	here  = abs_encoder_track();
 	delta = want - here;
 
-	{   /* exp: AF-C vs AF-S get different arrival gates.  Targets
-		 * streaming <500 ms apart are the continuous-focus loop --
-		 * there the next frame corrects any momentum drift, so the
-		 * fast gate (600) is safe and keeps AF-C snappy.  An isolated
-		 * target is AF-S -- the photo follows the confirm, so the
-		 * accurate gate (400) applies.  The body-move path passes
-		 * &STOCK; steer through a mutable copy. */
+	{   /* exp: AF-C vs AF-S get different arrival gates.  At 600 the
+		 * AF-C loop ping-ponged around focus on both lenses (the body
+		 * treats momentum overshoot as real error and re-corrects),
+		 * so the streaming loop takes the accurate 400 gate.  AF-S is
+		 * the opposite trade: the photo follows the confirm, and the
+		 * five-tick hold bounds the drift, so the fast 600 gate buys
+		 * AF-S its speed back.  The body-move path passes &STOCK;
+		 * steer through a mutable copy. */
 		static struct servo_cfg live;
 		static uint32_t t_prev;
 		uint32_t now = millis();
 		uint16_t va  = (t_prev && (uint32_t)(now - t_prev) < 500u)
-		               ? 600u : 400u;
+		               ? 400u : 600u;
 
 		if (cfg == &STOCK) {
 			live      = STOCK;
