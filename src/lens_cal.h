@@ -43,7 +43,8 @@ int lens_cal_entry(uint16_t av);
  * hands back the commanded av and the accept flag. */
 uint8_t lens_cal_entry_pend(uint16_t *av, uint8_t *acc);
 
-/* The type 0 value to serve for `focal_mm`, or 0 for "use the table". */
+/* The type 0 value to serve for the key (the entry's select_av),
+ * or 0 for "use the table". */
 uint16_t lens_cal_effective_type0(uint16_t key);
 
 /* The scoring window, fed by emount.c beside its existing record
