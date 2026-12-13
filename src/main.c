@@ -472,8 +472,9 @@ static const struct servo_cfg STOCK = {
 	/* Arrival also requires the mechanism to be slow enough that the
 	 * coast cannot carry it out of tolerance: 16 counts over a 33 ms
 	 * coast is 0.5 counts/ms. */
-	.v_arrive     = 400,   /* 300 waited for a near-stop (100-200 ms per move); 500 hit stock-class speed but drifts: relax sample saw +118 counts of coast after one arrival.  400 halves that risk. */
-	.arrive_steps = 3,
+	.v_arrive     = 600,   /* the endgame crawl equilibrium is ~400 c/s -- a 400 gate sits ON the boundary and oscillates (trail: 187-1438 ms for identical moves).  600 opens on the first dip; 25 ms of arrive_steps holds check the drift instead. */
+	.arrive_steps = 5,
+
 
 	/* THE BREAKAWAY SEARCH: climb 2.5% of PER per 5 ms step while stuck,
 	 * and drop the whole lot the instant the mechanism goes.
