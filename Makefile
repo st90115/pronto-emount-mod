@@ -157,8 +157,18 @@ endif
 
 # `make release` is the same build with BUILD=release; `make debug` is a name
 # for the default so both configurations can be asked for the same way.
+# `make release VER=x.y.z` also ships: copies the image to
+# $(RELDIR)/ea9-$(VER)-release.bin and writes a sha256 manifest beside it.
+RELDIR ?= $(HOME)/Projects/EA9-flash/releases
 release:
 	@$(MAKE) --no-print-directory BUILD=release all
+ifneq ($(VER),)
+	@test -n "$(VER)" && cp $(TARGET).bin $(RELDIR)/ea9-$(VER)-release.bin
+	@printf '{"version":"$(VER)","sha256":"%s"}\n' \
+	  $$(sha256sum $(RELDIR)/ea9-$(VER)-release.bin | cut -d' ' -f1) \
+	  > $(RELDIR)/ea9-$(VER)-manifest.json
+	@echo "shipped $(RELDIR)/ea9-$(VER)-release.bin + manifest"
+endif
 
 debug:
 	@$(MAKE) --no-print-directory BUILD=debug all
@@ -227,3 +237,4 @@ clean:
 -include $(DEPS)
 
 .PHONY: all debug release hosttest clean
+
