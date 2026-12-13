@@ -118,6 +118,7 @@ void servo_move_rel(int32_t delta, const struct servo_cfg *cfg,
 	int32_t  pos_ctl = start;
 	int32_t  v_meas  = 0;
 	int32_t  duty    = 0;
+	int32_t  s_slew  = 0;      /* exp: slew-limited stair output, per leg */
 	int32_t  boost   = 0;      /* the climbing floor; see servo.h */
 	uint8_t  n_still = 0;      /* consecutive steps meeting the arrival test */
 
@@ -604,9 +605,41 @@ void servo_move_rel(int32_t delta, const struct servo_cfg *cfg,
 					s2 = 250;
 				}
 				s2 = s2 * sc / 100;
-				duty = (err < 0 ? -s2 : s2)
-				       - (cfg->kv_div > 0
-				          ? v_meas / (int32_t)cfg->kv_div : 0);
+#ifndef STAIR_SLEW
+#define STAIR_SLEW 200
+#endif
+				{   /* exp: slew the signed rung instead of
+					 * jumping -- under AF-C's ~30/s
+					 * retarget churn the raw jump is a
+					 * full reverse every tick (the
+					 * twitch); the slew turns it into a
+					 * smooth slide.  ASYMMETRIC on
+					 * purpose: growing the drive (or
+					 * flipping sign) ramps at STAIR_SLEW,
+					 * but a rung DROP -- braking -- is
+					 * allowed to fall 3x faster, or the
+					 * lagged brake overshoots the target
+					 * (sim: 10 RUNAWAYs with a symmetric
+					 * slew). */
+					int32_t cmd_s = (err < 0 ? -s2 : s2);
+					int32_t step  = cmd_s - s_slew;
+					int32_t lim   = ((cmd_s < 0 ? -cmd_s : cmd_s)
+					                 < (s_slew < 0 ? -s_slew
+					                             : s_slew))
+					                ? STAIR_SLEW * 3
+					                : STAIR_SLEW;
+
+					if (step > lim) {
+						step = lim;
+					} else if (step < -lim) {
+						step = -lim;
+					}
+					s_slew += step;
+					duty = s_slew
+					       - (cfg->kv_div > 0
+					          ? v_meas / (int32_t)cfg->kv_div
+					          : 0);
+				}
 			}
 
 			if (v_target > 0) {
