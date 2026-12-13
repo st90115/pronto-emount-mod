@@ -302,7 +302,7 @@ static void quiet_idlog_page(void)
 static void pump(int32_t pos);
 static void m34_deadline(void);
 static void focus_report_at(int32_t counts);
-static void forecast_model(const struct servo_cfg *cfg, int32_t delta);
+static void forecast_model(const struct servo_cfg *cfg);
 static uint8_t focus_retarget(int32_t *target);
 static uint8_t focus_abort(void);
 static void    focus_report_cut(uint8_t running, uint8_t drive_param);
@@ -1489,7 +1489,7 @@ static uint8_t focus_plan34(const struct em_focus_cmd *c, const uint8_t *pl,
 	if (g_moving && (g_move_target - here) * d > 0) {
 		flags |= M34_TOWARD;
 	} else if (!g_moving) {
-		forecast_model(&STOCK, d);     /* the move this will run */
+		forecast_model(&STOCK);     /* the move this will run */
 	}
 	/* The reach, protocol units, unbounded by the target. */
 	reach = em_reach(d < 0 ? -0x7FFF : 0x7FFF, pl[4]);
@@ -1598,7 +1598,7 @@ static uint8_t focus_drive_absorb(const struct em_focus_cmd *c)
 	g_drive_param       = c->drive_param;
 	g_live_cfg.v_cruise = drive_v_cruise(c->drive_vel);
 	g_live_cfg.stop_ms  = SCAN_STOP_MS;
-	forecast_model(&g_live_cfg, (dir > 0) ? 1 : -1);
+	forecast_model(&g_live_cfg);
 
 	g_absorb_target  = (dir > 0) ? FOCUS_TRAVEL_COUNTS : 0;
 	g_absorb_pending = (g_absorb_target != g_move_target);
@@ -1716,29 +1716,15 @@ static uint8_t focus_retarget(int32_t *target)
  * knows that. */
 /* Hand message 0x06's forecast the limits of the move about to run, in
  * protocol units: its speed cap, the speed at its full duty (the feedforward
- * model, duty = v / ff_div + ff_offset, solved for v), and its time constant.
- *
- * exp/afc-fcast: direction-aware.  Hardware verdict 2026-12-13 (diag trail):
- * reverse travel crawls at 1.3-3.3 c/ms under saturated duty while forward
- * does 13.5 -- and the body, promised the forward model, loses patience and
- * STOP-cuts the slow reverse leg thousands of counts short.  Declaring the
- * reverse reality makes it wait. */
-static void forecast_model(const struct servo_cfg *cfg, int32_t delta)
+ * model, duty = v / ff_div + ff_offset, solved for v), and its time constant. */
+static void forecast_model(const struct servo_cfg *cfg)
 {
 	uint32_t v_sat = cfg->duty_max > cfg->ff_offset
 	                 ? (uint32_t)(cfg->duty_max - cfg->ff_offset) * cfg->ff_div
 	                 : 0u;
-	uint32_t tau    = cfg->tau_ms;
-	uint32_t cruise = (uint32_t)cfg->v_cruise;
 
-	if (delta < 0) {
-		v_sat  /= 8;
-		cruise /= 8;
-		tau    *= 8;
-	}
-
-	em_set_forecast_model(cruise / FOCUS_COUNTS_PER_UNIT,
-	                      v_sat / FOCUS_COUNTS_PER_UNIT, tau);
+	em_set_forecast_model((uint32_t)cfg->v_cruise / FOCUS_COUNTS_PER_UNIT,
+	                      v_sat / FOCUS_COUNTS_PER_UNIT, cfg->tau_ms);
 }
 
 static uint8_t focus_run(int32_t want, uint16_t target_u,
@@ -1814,7 +1800,7 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	g_move_target = want;
 	g_move_dir    = delta >= 0 ? 1 : -1;
 	g_absorb_pending = 0;   /* a takeover belongs to the leg it arrived in */
-	forecast_model(cfg, delta);
+	forecast_model(cfg);
 	if (use28) {
 		servo28_move_rel(delta, cfg, &r);
 	} else {
