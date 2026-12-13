@@ -1155,7 +1155,7 @@ static void shutdown_park(void)
 					g_move_trace_words[k] = 0;
 				}
 			}
-			diag_page(MOTOR_PAGE0 + 2, w, 16);
+			diag_page(16u, w, 16);   /* exp: page 30 collided across boots */
 		}
 		trail_fhist(FHIST_PAGE);
 		focus_hist_page(FOCUS_LAST_PAGE);
