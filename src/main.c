@@ -1764,6 +1764,12 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 					afc28.v_arrive  = 500;
 					afc28.arrive_steps = 2;
 					afc28.tolerance = 12;
+					/* no hys_final on AF-C (2026-12-13 hw verdict):
+					 * the +25 re-aim leg after every aborted
+					 * downward leg counter-drives the mechanism
+					 * in the retarget churn -- that WAS the AF-C
+					 * twitch.  2.4 (smooth AF-C) has no such leg. */
+					afc28.hys_final = 0;
 					afc28_init = 1;
 				}
 				cfg = &afc28;
