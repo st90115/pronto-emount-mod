@@ -99,6 +99,18 @@ int  cfg_name_get(uint16_t focal, char *out);
  * firmware only reads it. */
 int  cfg_scale_get(uint16_t focal, uint16_t *value);
 
+/* The host's NAM2 name table (CFG_TYPE_NAME, rows 6..14): copies the name
+ * recorded for `focal` into `out` (NUL-terminated, at most 63 chars + NUL;
+ * `out` needs 64 bytes) and returns 1; 0 = no name for that focal.  The
+ * table is host-written; the firmware only reads it. */
+int  cfg_name_get(uint16_t focal, char *out);
+
+/* The host's DFS2 scale table (CFG_TYPE_SCALE, row 15): the one-shot
+ * defocus scale recorded for `focal` and returns 1; 0 = none recorded
+ * (the caller falls back to its compiled-in table).  Host-written; the
+ * firmware only reads it. */
+int  cfg_scale_get(uint16_t focal, uint16_t *value);
+
 /* ---- the hardware port (nvm.c on the chip, shim.c on the host) ----
  *
  * cfg.c holds the record logic and only these three calls touch flash, so
