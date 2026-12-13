@@ -466,4 +466,9 @@ struct servo_result {
 void servo_move_rel(int32_t delta_counts, const struct servo_cfg *cfg,
                     struct servo_result *out);
 
+/* The tag-2.8.0 profile controller, verbatim: AF-C runs this, AF-S runs
+ * servo_move_rel (stair).  Same cfg struct and result/trace contract. */
+void servo28_move_rel(int32_t delta_counts, const struct servo_cfg *cfg,
+                    struct servo_result *out);
+
 #endif

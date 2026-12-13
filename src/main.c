@@ -1738,27 +1738,36 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	here  = abs_encoder_track();
 	delta = want - here;
 
-	static const struct servo_cfg AFC = {   /* the 2026-12-11 era: the
-		/* smooth AF-C the user remembers.  Values mirror STOCK pre-tune. */
-		.stop_ms = 30, .v_arrive = 300, .arrive_steps = 3,
-		.stair_scale = 400, .duty_floor = 200, .tolerance = 8,
-	};
-	{   /* exp: AF-C vs AF-S get different presets, chosen by target
-		 * cadence.  Targets streaming <500 ms apart are the continuous
-		 * loop -- it takes the 2.8.0-era smooth set (tag 2.8.0 had the
-		 * AF-C the user remembers; which knob regressed is exactly
-		 * what this A/B decides).  An isolated target is AF-S -- it
-		 * keeps the tuned fast set.  The body-move path passes
-		 * &STOCK; steer through a mutable copy. */
-		static struct servo_cfg live;
+	/* exp: AF-C vs AF-S run different CONTROLLERS, chosen by target
+	 * cadence (<500 ms apart = the continuous loop).  Hardware verdict
+	 * 2026-12-13: the tag-2.8.0 profile controller gives the smooth
+	 * AF-C the user remembers, and the stair controller gives the
+	 * AF-S speed/precision -- so both ship, routed here.  AF-C carries
+	 * the 2.8.0-era parameter set; AF-S carries the tuned one. */
+	static struct servo_cfg afc28;
+	static uint8_t  afc28_init;
+	static uint8_t  use28;
+	{
 		static uint32_t t_prev;
 		uint32_t now = millis();
-		uint8_t  afc = (t_prev && (uint32_t)(now - t_prev) < 500u);
+		use28 = (t_prev && (uint32_t)(now - t_prev) < 500u);
 
 		if (cfg == &STOCK) {
-			live      = afc ? AFC : STOCK;
-			if (afc) {
-				cfg = &live;
+			if (use28) {
+				if (!afc28_init) {
+					afc28      = STOCK;
+					afc28.stop_ms   = 30;
+					afc28.v_arrive  = 300;
+					afc28.arrive_steps = 3;
+					afc28_init = 1;
+				}
+				cfg = &afc28;
+			} else {
+				static struct servo_cfg live;
+
+				live         = STOCK;
+				live.v_arrive = 600;   /* AF-S: fast declare, the five-tick hold bounds the drift */
+				cfg          = &live;
 			}
 		}
 		t_prev = now;
@@ -1780,7 +1789,11 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	g_move_dir    = delta >= 0 ? 1 : -1;
 	g_absorb_pending = 0;   /* a takeover belongs to the leg it arrived in */
 	forecast_model(cfg);
-	servo_move_rel(delta, cfg, &r);
+	if (use28) {
+		servo28_move_rel(delta, cfg, &r);
+	} else {
+		servo_move_rel(delta, cfg, &r);
+	}
 	if (r.outcome == SERVO_ABORTED && g_move_dir < 0
 	    && cfg->hys_final > 0) {
 		struct servo_result r2;
@@ -1798,7 +1811,11 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 		                         * the micro leg aborted itself on its
 		                         * first iteration (trail: the 90 ms
 		                         * zero-motion ABORTED legs) */
-		servo_move_rel(cfg->hys_final, cfg, &r2);
+		if (use28) {
+			servo28_move_rel(cfg->hys_final, cfg, &r2);
+		} else {
+			servo_move_rel(cfg->hys_final, cfg, &r2);
+		}
 	}
 	g_moving      = 0;
 	focus_report();
