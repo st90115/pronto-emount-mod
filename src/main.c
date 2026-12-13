@@ -1764,7 +1764,7 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 	{
 		static uint32_t t_prev;
 		uint32_t now = millis();
-		use28 = (t_prev && (uint32_t)(now - t_prev) < 500u);
+		use28 = 0;  /* exp/afc-staironly: the <500 ms cadence also fires on chained AF-S shots, routing them to the profile servo -- the gold standard ran stair for EVERYTHING */
 
 		if (cfg == &STOCK) {
 			if (use28) {
