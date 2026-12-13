@@ -1756,9 +1756,14 @@ static uint8_t focus_run(int32_t want, uint16_t target_u,
 			if (use28) {
 				if (!afc28_init) {
 					afc28      = STOCK;
+					/* the FULL tag-2.8.0 template values --
+					 * tolerance 12 in particular: the
+					 * arrival band narrowed to 8 was part
+					 * of the tuning the AF-C loop hates */
 					afc28.stop_ms   = 30;
-					afc28.v_arrive  = 300;
-					afc28.arrive_steps = 3;
+					afc28.v_arrive  = 500;
+					afc28.arrive_steps = 2;
+					afc28.tolerance = 12;
 					afc28_init = 1;
 				}
 				cfg = &afc28;
