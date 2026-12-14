@@ -63,7 +63,8 @@ void lens_cfg_apply(uint8_t idx);
  * selection now differs from the entry booted with; lens_hw_toggle: macro
  * entry is armed.  After the 0x0A that ends the capture, the main loop
  * commits and restarts the lens (main.c, lens_restart). */
-uint8_t lens_cfg_macro(void);   /* the manual-macro latch is set */
+uint8_t lens_cfg_macro(void);   /* any manual mode (near or infinity) is latched */
+uint8_t lens_cfg_mode(void);    /* 0 none, 1 macro/near, 2 infinity */
 void lens_cfg_request(uint16_t av);
 void lens_cfg_commit(void);
 extern volatile uint8_t lens_changed;

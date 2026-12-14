@@ -4204,6 +4204,46 @@ int main(void)
 			     em_focal_mm10);
 		}
 		host_cfg_reset();
+		/* THE f/1.1 INFINITY ENTRY: same machinery as the macro one,
+		 * but mode 2 -- the stop drive alone is the working point. */
+		host_cfg_reset();
+		lens_cfg_boot();
+		lens_cfg_request(EM_INF_SWITCH_AV);
+		lens_cfg_commit();
+		if (lens_cfg_macro() == 0u || lens_cfg_mode() != 2u) {
+			fail("the f/1.1 first shot did not enter infinity "
+			     "mode (mode %u)", lens_cfg_mode());
+		}
+		{
+			uint32_t hw;
+			if (!cfg_read(CFG_TYPE_HW, &hw) || !(hw & 0x400u)) {
+				fail("the infinity latch is not persisted in "
+				     "bit 10 (hw=%#x)", (unsigned)hw);
+			}
+		}
+		lens_cfg_boot();
+		if (lens_cfg_mode() != 2u) {
+			fail("the infinity mode did not survive the boot");
+		}
+		lens_cfg_request(0x1300);
+		lens_cfg_commit();
+		if (lens_cfg_mode() != 0u) {
+			fail("leaving f/1.1 did not clear infinity mode");
+		}
+		/* the two gestures must not cross-contaminate */
+		lens_cfg_request(EM_HW_SWITCH_AV);
+		lens_cfg_commit();
+		if (lens_cfg_mode() != 1u) {
+			fail("f/1.3 after f/1.1 armed the wrong mode (%u)",
+			     lens_cfg_mode());
+		}
+		lens_cfg_request(EM_INF_SWITCH_AV);
+		lens_cfg_commit();
+		if (lens_cfg_mode() != 2u) {
+			fail("f/1.1 after f/1.3 armed the wrong mode (%u)",
+			     lens_cfg_mode());
+		}
+		host_cfg_reset();
 	}
 
 	printf("%d frames sent, %u received, %d failure(s)\n",

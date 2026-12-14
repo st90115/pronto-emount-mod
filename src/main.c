@@ -2574,25 +2574,31 @@ int main(void)
 			enc_settle_poll();
 			if (g_enc_settled && !g_home_tried) {
 				if (lens_cfg_macro()) {
-					/* Macro entry: the stored HOME would
-					 * trust wherever the mechanism sat
-					 * through the restart -- drive the
-					 * stop, then the near end below. */
+					/* Manual-mode entry: the stored HOME
+					 * would trust wherever the mechanism
+					 * sat through the restart -- drive
+					 * the stop; the near mode continues
+					 * to the near end below (infinity
+					 * mode stops right here). */
 					g_home_tried   = 1;
 					g_macro_legged = 1;
-					g_macro_near   = 1;
+					if (lens_cfg_mode() == 1) {
+						g_macro_near = 1;
+					}
 				} else {
 					home_from_cfg();
 				}
 			}
 		}
-		/* MACRO ENTRY, running system: the latch can be set by a
-		 * commit that never power-cycles the adapter, and then the
+		/* MANUAL-MODE ENTRY, running system: the latch can be set by
+		 * a commit that never power-cycles the adapter, and then the
 		 * boot path below never runs -- drive the stop from here,
 		 * once per latch episode. */
 		if (lens_cfg_macro() && !g_macro_legged && g_homed && step == 1) {
 			g_macro_legged  = 1;
-			g_macro_near    = 1;
+			if (lens_cfg_mode() == 1) {
+				g_macro_near    = 1;
+			}
 			g_homed         = 0;
 			g_home_tried    = 1;
 			em_reset_wanted = 1;

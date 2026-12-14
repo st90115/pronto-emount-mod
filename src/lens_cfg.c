@@ -20,7 +20,8 @@ static uint16_t         g_applied_av;   /* the applied entry's dial code: the
                                          * restart applies the new entry, so
                                          * readers mid-switch must not use it */
 static uint8_t          g_hw_version = 2;
-static uint8_t          g_macro;        /* manual-macro mode latched (HW bit9) */
+static uint8_t          g_mode;         /* 0 none, 1 macro/near, 2 infinity (HW bits 9-10) */
+static uint8_t          g_armed_mode;   /* the gesture code the dial armed */
 static uint8_t          g_hw_seen;      /* the last 0x1B was the switch code */
 volatile uint8_t        lens_changed;
 volatile uint8_t        lens_hw_toggle;
@@ -32,7 +33,12 @@ uint8_t lens_cfg_hw_version(void)
 
 uint8_t lens_cfg_macro(void)
 {
-	return g_macro;
+	return g_mode != 0u;                /* any manual mode gates the motor */
+}
+
+uint8_t lens_cfg_mode(void)
+{
+	return g_mode;
 }
 
 uint16_t lens_cfg_selected_focal_mm(void)
@@ -62,17 +68,18 @@ void lens_cfg_boot(void)
 
 	cfg_migrate_focal_keys();            /* NAM2/DFS2: focal keys -> dial codes */
 
-	/* Bit 8 is the seen latch: the dial was last seen at f/1.3.  Bit 9 is
-	 * the macro latch.  Both are saved with the version because the
-	 * armed commit restarts the adapter (XDETECT up, body cuts power) --
-	 * a RAM-only latch would die there, and every shot at f/1.3 would
-	 * re-arm once more. */
-	g_macro   = 0;
+	/* Bit 8 is the seen latch: the dial was last seen at a gesture code
+	 * (f/1.3 macro, f/1.1 infinity).  Bits 9-10 are the mode latch.
+	 * Both are saved with the version because the armed commit restarts
+	 * the adapter (XDETECT up, body cuts power) -- a RAM-only latch
+	 * would die there, and every shot at the gesture would re-arm once
+	 * more. */
+	g_mode = 0;
 	if (cfg_read(CFG_TYPE_HW, &hw) && ((hw & 0xFFu) == 1u
 	                                   || (hw & 0xFFu) == 2u)) {
 		g_hw_version = (uint8_t)(hw & 0xFFu);
 		g_hw_seen    = (uint8_t)((hw >> 8) & 1u);
-		g_macro      = (uint8_t)((hw >> 9) & 1u);
+		g_mode       = (uint8_t)((hw >> 9) & 3u);
 	} else {
 		g_hw_version = 2u;
 		g_hw_seen    = 0u;
@@ -90,26 +97,36 @@ void lens_cfg_request(uint16_t av)
 {
 	uint8_t i;
 
-	/* THE MACRO ENTRY, f/1.3.  The boot's first shot at f/1.3 enters
-	 * macro mode: the seen latch makes holding the dial arm once, not
-	 * once per frame; the armed commit sets the latch (lens_cfg_commit)
-	 * and the restart's cold boot reads it back.  Dialing away disarms,
-	 * and the next commit clears a set latch -- leaving f/1.3 restores
-	 * normal autofocus. */
+	/* THE GESTURE CODES, f/1.3 (macro/near) and f/1.1 (infinity).  The
+	 * boot's first shot at either enters its mode: the seen latch makes
+	 * holding the dial arm once, not once per frame; the armed commit
+	 * sets the mode (lens_cfg_commit) and the restart's cold boot reads
+	 * it back.  Dialing away disarms, and the next commit clears a set
+	 * mode -- leaving the gesture restores normal autofocus. */
 	if (av == EM_HW_SWITCH_AV) {
-		if (!g_hw_seen) {
+		if (!g_hw_seen || g_mode != 1u) {
 			g_hw_seen      = 1;
 			lens_hw_toggle = 1;
+			g_armed_mode   = 1;
+		}
+		return;
+	}
+	if (av == EM_INF_SWITCH_AV) {
+		if (!g_hw_seen || g_mode != 2u) {
+			g_hw_seen      = 1;
+			lens_hw_toggle = 1;
+			g_armed_mode   = 2;
 		}
 		return;
 	}
 	g_hw_seen      = 0;
 	lens_hw_toggle = 0;                  /* dial away: never fire armed */
-	if (g_macro) {
-		/* Leaving f/1.3 while latched must reach the clearing commit
-		 * even when the dial returns to the slot it came from --
-		 * the same-slot early return below would swallow the
-		 * restart (and the commit) otherwise. */
+	g_armed_mode   = 0;
+	if (g_mode) {
+		/* Leaving a gesture code while latched must reach the
+		 * clearing commit even when the dial returns to the slot it
+		 * came from -- the same-slot early return below would
+		 * swallow the restart (and the commit) otherwise. */
 		lens_changed = 1;
 	}
 
@@ -127,14 +144,16 @@ void lens_cfg_request(uint16_t av)
 
 void lens_cfg_commit(void)
 {
-	if (lens_hw_toggle) {
-		g_macro    = 1;
-		g_hw_seen  = 1;
+	if (lens_hw_toggle && g_armed_mode) {
+		g_mode    = g_armed_mode;
+		g_hw_seen = 1;
 		cfg_write(CFG_TYPE_HW,
-			  (uint32_t)g_hw_version | 0x100u | 0x200u);
+			  (uint32_t)g_hw_version | 0x100u
+			  | ((uint32_t)g_mode << 9));
 		lens_hw_toggle = 0;
-	} else if (g_macro && !g_hw_seen) {  /* the dial left f/1.3: restore AF */
-		g_macro = 0;
+		g_armed_mode   = 0;
+	} else if (g_mode && !g_hw_seen) {   /* the dial left the gesture: AF */
+		g_mode = 0;
 		cfg_write(CFG_TYPE_HW, (uint32_t)g_hw_version);
 	}
 	lens_cfg_select(g_sel_idx);

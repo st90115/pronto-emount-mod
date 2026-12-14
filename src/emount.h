@@ -453,8 +453,10 @@ uint16_t em_defocus_scale(void);
                                          * lets the dial reach f/32 at all, and f/32 is the exit-pupil
                                          * calibration entry code (src/lens_cal.h), not a preset */
 #define EM_CAL_AV        0x1A00u        /* == EM_APERTURE_MIN; named for the lens_cal.c match */
-#define EM_HW_SWITCH_AV  0x10AAu        /* f/1.3, inside the range now: the one-shot hw-version
-                                         * switch gesture (lens_cfg.c) */
+#define EM_HW_SWITCH_AV  0x10AAu        /* f/1.3: the macro dial code -- the boot's
+                                         * first shot there enters macro mode (lens_cfg.c) */
+#define EM_INF_SWITCH_AV 0x1055u        /* f/1.1: the infinity dial code -- the boot's
+                                         * first shot there enters infinity mode */
 
 /* An aperture value (256 x AV + 4096) as message 0x05's descriptor byte: 1/8
  * stop, 0x08 = f/1.0, rounded to nearest. */
