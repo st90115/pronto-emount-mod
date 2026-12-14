@@ -1048,9 +1048,27 @@ static void focus_cmd_set(const struct em_focus_cmd *c)
 	 * window, so a saturating counter here would freeze on slot 7 */
 	g_scale_tn++;
 	if (lens_cfg_macro()) {
-		return;         /* macro mode: every body motor command is
-		                 * ignored; replies are built on the reply
-		                 * side and unaffected */
+		/* Macro mode: every body motor command is ignored, but its
+		 * completion event still goes out -- a silent drop leaves
+		 * the body waiting on AF and locks the shutter release. */
+		switch (c->op) {
+		case EM_OP_MOVE:
+			em_post_event(EM_REC_MOVE, 0x00u);
+			break;
+		case EM_OP_STOP:
+			em_post_event(EM_REC_STOP, 0x01u);
+			break;
+		case EM_OP_SCAN:
+			em_post_event(EM_REC_SCAN, 0x00u);
+			break;
+		case EM_OP_DRIVE:
+			em_post_event(EM_REC_DRIVE,
+			              (uint8_t)(c->drive_param >> 2));
+			break;
+		default:
+			break;
+		}
+		return;
 	}
 	g_cmd = *c;
 	em_focus_pending = 1;

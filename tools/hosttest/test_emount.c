@@ -4116,10 +4116,48 @@ int main(void)
 			f[n - 1] = 0x55;
 			em_focus_pending = 0;
 			host_millis = 20000;
-			host_body_frame(f, n);
-			em_poll();
-			if (em_focus_pending) {
-				fail("macro: a body Move was executed");
+			{
+				unsigned seen_before = (unsigned)sent_n;
+
+				host_body_frame(f, n);
+				em_poll();
+				if (em_focus_pending) {
+					fail("macro: a body Move was executed");
+				}
+				/* events ride a later frame's tail: the
+				 * status pair goes on the body's frame
+				 * sync pulse */
+				{
+					unsigned k;
+
+					for (k = 0; k < 4; k++) {
+						host_frame_sync();
+						em_poll();
+					}
+				}
+				/* THE COMPLETION EVENT: a dropped Move must
+				 * still post its 0x1D -- the body releases
+				 * the shutter on it, and a silent drop
+				 * locks the release. */
+				{
+					unsigned i;
+					int got = 0;
+
+					for (i = seen_before; i < (unsigned)sent_n && !got; i++) {
+						uint16_t b;
+
+						for (b = 6; b + 1 < sent_len[i]; b++) {
+							if (sent[i][b] == 0x1Du) {
+								got = 1;
+							}
+						}
+					}
+					if (!got) {
+						fail("macro: the dropped Move "
+						     "posted no completion "
+						     "event (0x1D)");
+					}
+				}
 			}
 			lens_cfg_request(0x1300);       /* dial away: AF again */
 			lens_cfg_commit();
