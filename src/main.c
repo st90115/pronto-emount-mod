@@ -2571,7 +2571,15 @@ int main(void)
 		if (!g_homed) {
 			enc_settle_poll();
 			if (g_enc_settled && !g_home_tried) {
-				home_from_cfg();
+				if (lens_cfg_macro()) {
+					/* Macro entry: the stored HOME would
+					 * trust wherever the mechanism sat
+					 * through the restart -- drive the
+					 * stop instead, the far end. */
+					g_home_tried = 1;
+				} else {
+					home_from_cfg();
+				}
 			}
 		}
 		if (!g_aborted && !g_homed && g_home_tried && em_reset_wanted) {

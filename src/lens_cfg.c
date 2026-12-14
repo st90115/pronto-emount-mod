@@ -105,6 +105,13 @@ void lens_cfg_request(uint16_t av)
 	}
 	g_hw_seen      = 0;
 	lens_hw_toggle = 0;                  /* dial away: never fire armed */
+	if (g_macro) {
+		/* Leaving f/1.2 while latched must reach the clearing commit
+		 * even when the dial returns to the slot it came from --
+		 * the same-slot early return below would swallow the
+		 * restart (and the commit) otherwise. */
+		lens_changed = 1;
+	}
 
 	for (i = 0; i < LENS_TABLE_N; i++) {
 		if (av == lens_table[i].select_av) {

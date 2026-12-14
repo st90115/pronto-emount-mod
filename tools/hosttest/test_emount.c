@@ -4136,6 +4136,30 @@ int main(void)
 				     "was ignored");
 			}
 		}
+		/* Leaving f/1.2 for the slot the dial came from must still
+		 * schedule the restart whose commit clears the latch: the
+		 * same-slot early return in lens_cfg_request would swallow
+		 * it (final review, critical 2).  Real path: a 0x1B at the
+		 * current slot, then the capture end. */
+		lens_cfg_request(EM_HW_SWITCH_AV);   /* re-latch */
+		lens_cfg_commit();
+		if (!lens_cfg_macro()) {
+			fail("macro: the re-arm commit did not latch");
+		}
+		em_restart_due = 0;
+		lens_changed = 0;      /* the host build has no main loop to clear it */
+		if (aperture_cmd(0x82, 0x1300) < 0) {
+			fail("macro: the same-slot 0x1B drew no reply");
+		}
+		request(0x0A, 0x83, 0x00, 0x00);     /* the capture end */
+		if (!em_restart_due) {
+			fail("macro: the same-slot dial-away did not "
+			     "schedule the clearing restart");
+		}
+		lens_cfg_commit();                   /* the restart's commit */
+		if (lens_cfg_macro()) {
+			fail("macro: the same-slot dial-away left the latch");
+		}
 		if (em_focal_mm10 != 280u) {
 			fail("the f/1.2 commits disturbed the lens choice: "
 			     "focal %u, expected the dialed 28 mm (280)",
