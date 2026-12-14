@@ -676,6 +676,7 @@ static uint8_t home_still_for(struct home_still *st, uint32_t ms,
  * record is the minimum its reset found. */
 #define HOME_SANE_COUNTS    40
 static uint8_t  g_home_tried;       /* home_from_cfg ran this boot */
+static uint8_t  g_macro_legged;     /* the macro entry drive ran this latch */
 static uint8_t  g_enc_settled;
 static uint8_t  g_enc_win_open;
 static uint8_t  g_enc_wins;
@@ -2581,6 +2582,19 @@ int main(void)
 					home_from_cfg();
 				}
 			}
+		}
+		/* MACRO ENTRY, running system: the latch can be set by a
+		 * commit that never power-cycles the adapter, and then the
+		 * boot path below never runs -- drive the stop from here,
+		 * once per latch episode. */
+		if (lens_cfg_macro() && !g_macro_legged && g_homed && step == 1) {
+			g_macro_legged = 1;
+			g_homed        = 0;
+			g_home_tried   = 1;
+			em_reset_wanted = 1;
+		}
+		if (!lens_cfg_macro()) {
+			g_macro_legged = 0;
 		}
 		if (!g_aborted && !g_homed && g_home_tried && em_reset_wanted) {
 			motor_reset();
