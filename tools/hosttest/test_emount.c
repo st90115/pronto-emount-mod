@@ -4042,68 +4042,65 @@ int main(void)
 			}
 		}
 
-		/* THE f/1.2 SWITCH.  The boot's first armed request + commit
-		 * flips v2 -> v1 and persists.  Holding the dial, or leaving
-		 * and returning, does nothing for the rest of this boot;
-		 * power cycling re-arms the switch. */
+		/* THE f/1.2 MACRO ENTRY.  The boot's first armed request +
+		 * commit sets the macro latch (cfg HW bit9) and persists it;
+		 * the firmware no longer flips the hardware version.  Dialing
+		 * away disarms, and leaving f/1.2 after the latch clears it
+		 * at the next commit; a power cycle reads the latch back. */
 		host_cfg_reset();
 		lens_cfg_boot();
-		lens_cfg_request(EM_HW_SWITCH_AV);
-		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("f/1.2 switch left hardware version %u, expected 1",
-			     lens_cfg_hw_version());
+		if (lens_cfg_macro()) {
+			fail("a bare boot has the macro latch set");
 		}
 		lens_cfg_request(EM_HW_SWITCH_AV);
+		lens_cfg_request(0x1300);            /* dial away disarms */
 		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("holding f/1.2 flipped again, to %u",
+		if (lens_cfg_macro()) {
+			fail("an armed request fired although the dial left "
+			     "f/1.2 before the commit");
+		}
+		lens_cfg_request(EM_HW_SWITCH_AV);   /* back: re-armed */
+		lens_cfg_commit();
+		if (!lens_cfg_macro()) {
+			fail("the f/1.2 first shot did not enter macro mode");
+		}
+		{
+			uint32_t hw;
+			if (!cfg_read(CFG_TYPE_HW, &hw) || !(hw & 0x200u)) {
+				fail("the macro latch is not persisted in the "
+				     "saved HW row (hw=%#x)", (unsigned)hw);
+			}
+		}
+		lens_cfg_boot();                     /* the power cycle reads it back */
+		if (!lens_cfg_macro()) {
+			fail("the macro latch did not survive the boot");
+		}
+		lens_cfg_request(0x1300);            /* dial away clears at commit */
+		lens_cfg_commit();
+		if (lens_cfg_macro()) {
+			fail("leaving f/1.2 did not clear the macro latch");
+		}
+		if (lens_cfg_hw_version() != 2u) {
+			fail("macro entry changed the hardware version (now %u)",
 			     lens_cfg_hw_version());
 		}
-		lens_cfg_request(0x1300);
+		/* The latch must survive the restart: the commit raises
+		 * XDETECT, the body cuts power, and the cold boot reads the
+		 * saved row.  A later armed request with the latch already
+		 * set just rewrites it -- the version stays untouched. */
 		lens_cfg_request(EM_HW_SWITCH_AV);
 		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("a later f/1.2 visit flipped to %u, expected "
-			     "no action this boot (version 1)",
-			     lens_cfg_hw_version());
-		}
-		lens_cfg_boot();                     /* the power cycle re-arms */
-		if (lens_cfg_hw_version() != 1u) {
-			fail("saved hardware version did not survive boot: %u",
-			     lens_cfg_hw_version());
-		}
-		lens_cfg_request(0x1300);            /* the dial leaves f/1.2 ... */
-		lens_cfg_request(EM_HW_SWITCH_AV);   /* ... and returns */
+		lens_cfg_boot();
+		lens_cfg_request(EM_HW_SWITCH_AV);
 		lens_cfg_commit();
 		if (lens_cfg_hw_version() != 2u) {
-			fail("the re-armed f/1.2 switch did not flip (version "
-			     "%u)", lens_cfg_hw_version());
+			fail("a commit at f/1.2 flipped the version (now %u)",
+			     lens_cfg_hw_version());
 		}
 		if (em_focal_mm10 != 280u) {
-			fail("the switch boot disturbed the lens choice: "
+			fail("the f/1.2 commits disturbed the lens choice: "
 			     "focal %u, expected the dialed 28 mm (280)",
 			     em_focal_mm10);
-		}
-		/* The latch must survive the restart: the flip raises XDETECT,
-		 * the body cuts power, and the cold boot reads the saved row --
-		 * where "the dial sits at f/1.2" has to be, or every shot at
-		 * f/1.2 toggles once more. */
-		host_cfg_reset();
-		lens_cfg_boot();
-		lens_cfg_request(EM_HW_SWITCH_AV);
-		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("switch setup left hardware version %u, expected 1",
-			     lens_cfg_hw_version());
-		}
-		lens_cfg_boot();
-		lens_cfg_request(EM_HW_SWITCH_AV);
-		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("the latch did not survive the restart: cold boot "
-			     "with the dial at f/1.2 flipped again, to %u",
-			     lens_cfg_hw_version());
 		}
 		host_cfg_reset();
 	}

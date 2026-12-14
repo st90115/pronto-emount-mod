@@ -20,16 +20,19 @@ static uint16_t         g_applied_av;   /* the applied entry's dial code: the
                                          * restart applies the new entry, so
                                          * readers mid-switch must not use it */
 static uint8_t          g_hw_version = 2;
+static uint8_t          g_macro;        /* manual-macro mode latched (HW bit9) */
 static uint8_t          g_hw_seen;      /* the last 0x1B was the switch code */
-static uint8_t          g_hw_used;      /* the switch already fired this boot: further shots
-                                         * at f/1.2 do nothing until the next power-on, so a
-                                         * stray dial touch cannot flip the hardware version */
 volatile uint8_t        lens_changed;
 volatile uint8_t        lens_hw_toggle;
 
 uint8_t lens_cfg_hw_version(void)
 {
 	return g_hw_version;
+}
+
+uint8_t lens_cfg_macro(void)
+{
+	return g_macro;
 }
 
 uint16_t lens_cfg_selected_focal_mm(void)
@@ -59,15 +62,17 @@ void lens_cfg_boot(void)
 
 	cfg_migrate_focal_keys();            /* NAM2/DFS2: focal keys -> dial codes */
 
-	/* Bit 8 is the switch latch: the dial was last seen at f/1.2.  Saved
-	 * with the version because the flip restarts the adapter (XDETECT
-	 * up, body cuts power) -- a RAM-only latch would die there, and
-	 * every shot at f/1.2 would toggle once more. */
-	g_hw_used = 0;                       /* every power-on re-arms the switch */
+	/* Bit 8 is the seen latch: the dial was last seen at f/1.2.  Bit 9 is
+	 * the macro latch.  Both are saved with the version because the
+	 * armed commit restarts the adapter (XDETECT up, body cuts power) --
+	 * a RAM-only latch would die there, and every shot at f/1.2 would
+	 * re-arm once more. */
+	g_macro   = 0;
 	if (cfg_read(CFG_TYPE_HW, &hw) && ((hw & 0xFFu) == 1u
 	                                   || (hw & 0xFFu) == 2u)) {
 		g_hw_version = (uint8_t)(hw & 0xFFu);
 		g_hw_seen    = (uint8_t)((hw >> 8) & 1u);
+		g_macro      = (uint8_t)((hw >> 9) & 1u);
 	} else {
 		g_hw_version = 2u;
 		g_hw_seen    = 0u;
@@ -85,19 +90,21 @@ void lens_cfg_request(uint16_t av)
 {
 	uint8_t i;
 
-	/* THE HARDWARE SWITCH, f/1.2.  The boot's first shot at f/1.2 toggles
-	 * v1 <-> v2; the seen latch makes holding the dial arm once, not
-	 * once per frame, and g_hw_used keeps every later shot this boot
-	 * from doing anything -- to switch again, power off and on, then
-	 * dial f/1.2 and shoot. */
+	/* THE MACRO ENTRY, f/1.2.  The boot's first shot at f/1.2 enters
+	 * macro mode: the seen latch makes holding the dial arm once, not
+	 * once per frame; the armed commit sets the latch (lens_cfg_commit)
+	 * and the restart's cold boot reads it back.  Dialing away disarms,
+	 * and the next commit clears a set latch -- leaving f/1.2 restores
+	 * normal autofocus. */
 	if (av == EM_HW_SWITCH_AV) {
-		if (!g_hw_seen && !g_hw_used) {
+		if (!g_hw_seen) {
 			g_hw_seen      = 1;
 			lens_hw_toggle = 1;
 		}
 		return;
 	}
-	g_hw_seen = 0;
+	g_hw_seen      = 0;
+	lens_hw_toggle = 0;                  /* dial away: never fire armed */
 
 	for (i = 0; i < LENS_TABLE_N; i++) {
 		if (av == lens_table[i].select_av) {
@@ -114,11 +121,14 @@ void lens_cfg_request(uint16_t av)
 void lens_cfg_commit(void)
 {
 	if (lens_hw_toggle) {
-		g_hw_version = (uint8_t)(g_hw_version == 1u ? 2u : 1u);
-		g_hw_seen    = 1;
-		g_hw_used    = 1;
-		cfg_write(CFG_TYPE_HW, (uint32_t)g_hw_version | 0x100u);
+		g_macro    = 1;
+		g_hw_seen  = 1;
+		cfg_write(CFG_TYPE_HW,
+			  (uint32_t)g_hw_version | 0x100u | 0x200u);
 		lens_hw_toggle = 0;
+	} else if (g_macro) {                /* the dial left f/1.2: restore AF */
+		g_macro = 0;
+		cfg_write(CFG_TYPE_HW, (uint32_t)g_hw_version);
 	}
 	lens_cfg_select(g_sel_idx);
 }
