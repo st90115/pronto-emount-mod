@@ -1,4 +1,5 @@
 #include "cfg.h"
+#include "lens_table.h"
 
 /* Each type owns one row slot; a new type takes the next.  Keeping types in
  * separate rows means rewriting one never risks another. */
@@ -140,8 +141,11 @@ int cfg_cal_put(uint16_t key, uint16_t value)
 			uint16_t rk = (uint16_t)r[w];
 			uint16_t rv = (uint16_t)r[w + 1];
 
-			if (r[w] == 0xFFFFFFFFu || r[w + 1] == 0xFFFFFFFFu) {
-				break;
+			if (r[w] == 0xFFFFFFFFu) {
+				break;          /* end of the append region */
+			}
+			if (r[w + 1] == 0xFFFFFFFFu) {
+				continue;       /* torn: like cfg_cal_get, skip */
 			}
 			if (rk == 0) {
 				tomb = 1;
@@ -188,7 +192,7 @@ int cfg_cal_put(uint16_t key, uint16_t value)
 
 			pair[0] = k[i];
 			pair[1] = v[i];
-			cfgp_write(slot, tomb + i * 2, pair, 2);
+			cfgp_write(slot, tomb * 2 + i * 2, pair, 2);
 		}
 		/* read-back: never claim success on a row we cannot read */
 		{
@@ -232,15 +236,15 @@ int cfg_cal_get(uint16_t key, uint16_t *value)
 }
 
 /* The host's name table: rows 6..14, each [NAM2, entry...] with up to three
- * entries of 17 words -- the focal as u32, then 64 name bytes NUL-padded
- * (the format's home is core/src/cfg.rs in the ea9up repository).  Entries
- * are present when the focal word is not blank; the name runs to the first
- * NUL or blank byte. */
+ * entries of 17 words -- the dial code (select_av) as u32, then 64 name
+ * bytes NUL-padded (the format's home is core/src/cfg.rs in the ea9up
+ * repository).  Entries are present when the key word is not blank; the
+ * name runs to the first NUL or blank byte. */
 #define CFG_NAME_ROWS   9u
 #define CFG_NAME_ENTRY  17u
 #define CFG_NAME_PERROW 3u
 
-int cfg_name_get(uint16_t focal, char *out)
+int cfg_name_get(uint16_t key, char *out)
 {
 	unsigned slot;
 	unsigned e;
@@ -258,7 +262,7 @@ int cfg_name_get(uint16_t focal, char *out)
 			if (base + CFG_NAME_ENTRY > CFG_ROW_WORDS) {
 				break;
 			}
-			if ((uint16_t)r[base] != focal) {
+			if ((uint16_t)r[base] != key) {
 				continue;
 			}
 			for (i = 0; i < CFG_NAME_ENTRY * 4u - 4u; i++) {
@@ -281,11 +285,11 @@ int cfg_name_get(uint16_t focal, char *out)
 	return 0;
 }
 
-/* The host's scale table: row 15, [DFS2, {focal u32, scale u32} ...],
- * latest entry for a focal winning -- the host rewrites the row, so in
- * practice each focal appears once, but scanning to the end costs nothing
+/* The host's scale table: row 15, [DFS2, {key u32, scale u32} ...],
+ * latest entry for a key winning -- the host rewrites the row, so in
+ * practice each key appears once, but scanning to the end costs nothing
  * and keeps a torn rewrite honest.  A scale of 0 reads as not recorded. */
-int cfg_scale_get(uint16_t focal, uint16_t *value)
+int cfg_scale_get(uint16_t key, uint16_t *value)
 {
 	const volatile uint32_t *r = cfgp_row(15u);
 	unsigned w;
@@ -302,7 +306,7 @@ int cfg_scale_get(uint16_t focal, uint16_t *value)
 		if (r[w + 1] == 0xFFFFFFFFu) {
 			continue;           /* torn: focal down, scale never */
 		}
-		if ((uint16_t)r[w] == focal && (uint16_t)r[w + 1] != 0u) {
+		if ((uint16_t)r[w] == key && (uint16_t)r[w + 1] != 0u) {
 			best = (uint16_t)r[w + 1];
 			found = 1;
 		}
@@ -311,4 +315,75 @@ int cfg_scale_get(uint16_t focal, uint16_t *value)
 		*value = best;
 	}
 	return found;
+}
+
+/* ONE-BOOT KEY MIGRATION.  ea9up up to v0.2 keyed NAM2/DFS2 by the table
+ * entry's focal length, so two presets patched to the same focal shared
+ * (and lost) records.  The tables are keyed by the entry's dial code now
+ * (select_av, unique across the table by the host's validation); only the
+ * key's meaning changed, the layout did not.  Rewrites every host row
+ * still carrying a focal key, translating each through lens_table (the
+ * entry with that focal_mm lends its select_av); a key no entry claims is
+ * an orphaned record and stays as-is -- it can never match an AV.  Called
+ * from lens_cfg_boot, before anything reads the tables.  Idempotent: AV
+ * keys are >= 4096 and never match a focal (< 1000).  A power cut between
+ * the erase and the rewrite degrades that row to blank, like cfg_write. */
+static uint16_t cfg_av_for_focal(uint16_t focal)
+{
+	unsigned i;
+
+	for (i = 0; i < LENS_TABLE_N; i++) {
+		if (lens_table[i].focal_mm == focal) {
+			return lens_table[i].select_av;
+		}
+	}
+	return focal;
+}
+
+static void cfg_migrate_row(unsigned slot, uint32_t type, unsigned stride)
+{
+	uint32_t w[CFG_ROW_WORDS];
+	unsigned off;
+	int dirty = 0;
+	const volatile uint32_t *r = cfgp_row(slot);
+
+	if (r[0] != type) {
+		return;
+	}
+	for (off = 0u; off < CFG_ROW_WORDS; off++) {
+		w[off] = r[off];
+	}
+	for (off = 1u; off + stride <= CFG_ROW_WORDS; off += stride) {
+		uint16_t k = (uint16_t)w[off];
+		uint16_t av;
+
+		if (k == 0u || k >= 4096u) {
+			continue;       /* blank, torn, or already an AV key */
+		}
+		av = cfg_av_for_focal(k);
+		if (av == k) {
+			continue;       /* no preset declares this focal */
+		}
+		w[off] = av;
+		dirty = 1;
+	}
+	if (dirty) {
+		cfgp_erase(slot);
+		/* one page (16 words) per cfgp_write: the flash port programs
+		 * within a single 64-byte page only, and drops larger asks
+		 * silently (nvm.c) */
+		for (off = 0u; off < CFG_ROW_WORDS; off += CFG_ROW_WORDS / 4u) {
+			cfgp_write(slot, off, &w[off], CFG_ROW_WORDS / 4u);
+		}
+	}
+}
+
+void cfg_migrate_focal_keys(void)
+{
+	unsigned slot;
+
+	for (slot = 6u; slot < 6u + CFG_NAME_ROWS; slot++) {
+		cfg_migrate_row(slot, CFG_TYPE_NAME, CFG_NAME_ENTRY);
+	}
+	cfg_migrate_row(15u, CFG_TYPE_SCALE, 2u);
 }

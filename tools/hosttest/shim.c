@@ -382,6 +382,11 @@ void cfgp_write(unsigned slot, unsigned word_off, const uint32_t *w, unsigned n)
 
 	assert(slot < HOST_CFG_ROWS);
 	assert(word_off + n <= CFG_ROW_WORDS);
+	/* the real port programs within one 64-byte page and silently drops
+	 * larger asks (nvm.c) -- mirror that so page-crossing writes fail
+	 * here, loudly, instead of passing the test and clearing a row on
+	 * the device */
+	assert(word_off % (64u / 4u) + n <= 64u / 4u);
 	for (i = 0; i < n; i++) {
 		/* NOR programming only clears bits: 0 -> 1 is not real. */
 		host_cfg_row[slot][word_off + i] &= w[i];

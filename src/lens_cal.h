@@ -14,15 +14,24 @@
  * (lens_table.h).  The entry clears a pending hardware-version toggle
  * so one restart never does both.
  *
- * THE SWEEP: stage 1 serves 650, 500, 900, 1200, 1600 (counts, about
- * exit pupil 40/31/56/75/100 mm at ~16 counts/mm); stage 2 refines
- * around the stage-1 winner with best-100 and best+100.  Each window
+ * THE SWEEP: stage 1 serves 650, 500, 900, 1200, 1600, 300, 2200 (counts,
+ * about exit pupil 40/31/56/75/100/19/137 mm at ~16 counts/mm); stage 2
+ * refines around the current best with best-50 and best+50, computed at
+ * serve time (a power cut mid-refinement resumes exactly).  Each window
  * scores the body's focus traffic (see lens_cal.c for the formula);
  * the winner is the lowest score, ties going to the earliest candidate
  * -- the schedule runs nearest the physical anchor first for exactly
- * that reason.  A window with fewer than 6 absolute moves is INVALID
- * and burns a retry; three retries advance unscored.  A sweep left
- * alone resolves itself after 20 idle boots.
+ * that reason.  A window with fewer than 3 absolute moves is INVALID:
+ * the candidate simply waits, one blackout per 10 s window, until the
+ * body produces a scored window -- the schedule never advances
+ * unscored, so a sweep can only end qualified.  A sweep left alone
+ * resolves itself after 20 idle boots.
+ *
+ * THE GUARD: the finish is only reachable through scored windows now,
+ * so it is always qualified; the MIN_SCORED verdict bit remains for
+ * the IDLE retire path.  A drive-by sweep (the user stopped shooting)
+ * just stalls on its candidate -- it can never replace the old
+ * winner, which stays serving.
  *
  * WHILE A SWEEP IS ACTIVE for the mounted focal, lens_cal_effective_type0()
  * serves the current candidate; afterwards, the journaled winner; else 0
@@ -43,7 +52,8 @@ int lens_cal_entry(uint16_t av);
  * hands back the commanded av and the accept flag. */
 uint8_t lens_cal_entry_pend(uint16_t *av, uint8_t *acc);
 
-/* The type 0 value to serve for `focal_mm`, or 0 for "use the table". */
+/* The type 0 value to serve for the key (the entry's select_av),
+ * or 0 for "use the table". */
 uint16_t lens_cal_effective_type0(uint16_t key);
 
 /* The scoring window, fed by emount.c beside its existing record

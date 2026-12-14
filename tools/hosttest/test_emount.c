@@ -3114,6 +3114,77 @@ int main(void)
 		}
 	}
 
+	/* ---- the one-boot NAM2/DFS2 key migration (cfg_migrate_focal_keys)
+	 *
+	 * Rows the v0.2 host wrote keyed by focal must read through the new
+	 * dial-code keys after one migration pass; AV keys and orphans pass
+	 * through, and a second pass changes nothing. */
+	{
+		uint32_t *r6 = host_cfg_slot_mem(6);
+		uint32_t *r15 = host_cfg_slot_mem(15);
+		char name[64];
+		uint16_t v;
+		uint16_t av45 = 0, av35 = 0;
+		unsigned i;
+
+		host_cfg_reset();
+
+		for (i = 0; i < LENS_TABLE_N; i++) {
+			if (lens_table[i].focal_mm == 45u) {
+				av45 = lens_table[i].select_av;
+			}
+			if (lens_table[i].focal_mm == 35u) {
+				av35 = lens_table[i].select_av;
+			}
+		}
+		if (av45 == 0u || av35 == 0u) {
+			fail("migration setup: no 35/45 mm preset in lens_table");
+		}
+
+		r6[0] = CFG_TYPE_NAME;
+		r6[1] = 45u;                     /* old focal key */
+		for (i = 0; i < 16u; i++) {
+			unsigned byte = i < 6u ? (uint8_t)"Old 45" [i] : 0xFFu;
+			r6[2 + i / 4u] = (r6[2 + i / 4u] & ~(0xFFu << (8u * (i % 4u))))
+			                 | (byte << (8u * (i % 4u)));
+		}
+		r15[0] = CFG_TYPE_SCALE;
+		r15[1] = 35u; r15[2] = 21u;      /* old focal key */
+		r15[3] = av45; r15[4] = 7u;      /* already an AV key */
+
+		cfg_migrate_focal_keys();
+
+		if (!cfg_name_get(av45, name) || strcmp(name, "Old 45") != 0) {
+			fail("migration: name did not follow the focal -> dial code");
+		}
+		if (cfg_name_get(45, name)) {
+			fail("migration: the old focal key still reads");
+		}
+		if (!cfg_scale_get(av35, &v) || v != 21u) {
+			fail("migration: scale did not follow the focal -> dial code");
+		}
+		if (!cfg_scale_get(av45, &v) || v != 7u) {
+			fail("migration: an AV-keyed scale was disturbed");
+		}
+
+		cfg_migrate_focal_keys();        /* idempotent */
+		if (!cfg_name_get(av45, name) || strcmp(name, "Old 45") != 0
+		    || !cfg_scale_get(av35, &v) || v != 21u) {
+			fail("migration: the second pass changed something");
+		}
+
+		/* an orphan focal no preset declares stays put and reads unset */
+		r6 = host_cfg_slot_mem(6);
+		r6[1 + 17u] = 999u;
+		cfg_migrate_focal_keys();
+		if (host_cfg_slot_mem(6)[1 + 17u] != 999u) {
+			fail("migration: an orphan key was rewritten");
+		}
+		if (cfg_name_get(999, name)) {
+			fail("migration: an orphan key read as set");
+		}
+	}
+
 	/* ---- lens_cal: entry, candidate schedule, window scoring ----
 	 *
 	 * A "boot" here is host_cfg_reset() (blank flash) followed by
@@ -3133,8 +3204,10 @@ int main(void)
 		if (lens_hw_toggle != 0) {
 			fail("lens_cal_entry: the hw toggle survived the entry");
 		}
-		if (lens_cal_entry(EM_CAL_AV)) {
-			fail("lens_cal_entry: a second gesture entered twice");
+		/* a second gesture RESTARTS the sweep from candidate 0
+		 * (07c1288: the old refusal wedged recalibration). */
+		if (!lens_cal_entry(EM_CAL_AV)) {
+			fail("lens_cal_entry: a second gesture was refused");
 		}
 	}
 
@@ -3181,7 +3254,7 @@ int main(void)
 		lens_cal_boot();
 		lens_cfg_request(0x14AA);
 		lens_cal_entry(EM_CAL_AV);
-		served = lens_cal_effective_type0(50);
+		served = lens_cal_effective_type0(0x14AAu);
 		for (i = 0; i < sizeof T / sizeof T[0]; i++) {
 			lens_cal_note_move(T[i]);
 			if (i == 2 || i == 4) {
@@ -3215,28 +3288,208 @@ int main(void)
 		lens_cfg_request(0x14AA);
 		lens_cal_entry(EM_CAL_AV);
 		for (i = 0; i < 3; i++) {
-			if (lens_cal_effective_type0(50) != 650u) {
+			if (lens_cal_effective_type0(0x14AAu) != 650u) {
 				fail("lens_cal INVALID: window %u serves %u, "
 				     "expected 650", i,
-				     lens_cal_effective_type0(50));
+				     lens_cal_effective_type0(0x14AAu));
 			}
-			/* 2 moves: under the 6-move floor, so INVALID. */
+			/* 2 moves: under the 3-move floor, so INVALID. */
 			lens_cal_note_move(4000);
 			lens_cal_note_move(4100);
 			lens_cal_tick(1000);
 			lens_cal_tick(11001);
 			lens_cal_flush();
+			if (!lens_cal_restart) {
+				fail("lens_cal INVALID: window %u closed "
+				     "without a restart -- the user's 10 s "
+				     "blackout cadence broke", i);
+			}
 			lens_cal_boot();        /* next boot */
 		}
 		lens_cal_boot();
-		if (lens_cal_effective_type0(50) != 500u) {
-			fail("lens_cal INVALID: the 4th boot serves %u, "
-			     "expected the next candidate 500",
-			     lens_cal_effective_type0(50));
+		/* the schedule may only advance on evidence: an INVALID
+		 * candidate waits forever (one blackout per 10 s window),
+		 * it is never skipped unscored */
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("lens_cal INVALID: after 3 empty windows the "
+			     "candidate moved to %u -- unscored advance is "
+			     "gone, it must wait on 650",
+			     lens_cal_effective_type0(0x14AAu));
 		}
 	}
 
-	/* (b)+(e) the seven-boot schedule, ties broken by schedule order. */
+	/* (g) entry over a slot with an old winner keeps the winner (a
+	 * fresh restart shadows it in flight; an under-qualified finish
+	 * must leave it serving), and the fresh row survives its boot --
+	 * where a STALE row with a winner still retires. */
+	{
+		uint16_t v;
+		uint32_t v1, v2;
+
+		host_cfg_reset();
+		lens_cal_boot();
+		if (!cfg_cal_put(0x14AAu, 900u)) {
+			fail("stale winner: the seed put failed");
+		}
+		lens_cfg_request(0x14AA);
+		lens_cal_entry(EM_CAL_AV);
+		lens_cal_flush();
+		if (!cfg_cal_get(0x14AAu, &v) || v != 900u) {
+			fail("stale winner: the entry deleted the old winner");
+		}
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("stale winner: the restarted sweep does not "
+			     "serve candidate 650");
+		}
+		lens_cal_boot();        /* power cut after the entry */
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("stale winner: the fresh sweep did not survive "
+			     "its own boot");
+		}
+
+		/* the same row without the fresh bit is a forgotten sweep:
+		 * the boot retires it and the old winner resumes serving */
+		host_cfg_reset();
+		cfg_cal_put(0x14AAu, 900u);
+		v1 = 50u | (2u << 9) | (650u << 20);   /* stale: fresh=0 */
+		v2 = 40u;
+		cfg_write2(CFG_TYPE_CAL, v1, v2);
+		lens_cal_boot();
+		if (lens_cal_effective_type0(0x14AAu) != 900u) {
+			fail("stale winner: a forgotten sweep with a winner "
+			     "was not retired (serves %u, expected the "
+			     "journal's 900)",
+			     lens_cal_effective_type0(0x14AAu));
+		}
+		if (cfg_read2(CFG_TYPE_CAL, &(uint32_t){0}, &(uint32_t){0})) {
+			fail("stale winner: the retired row survived");
+		}
+	}
+
+	/* (g2) a drive-by sweep -- the user stopped shooting through the
+	 * sweep -- now STALLS on its candidate forever (an INVALID
+	 * window never advances), so the noisy best can never reach the
+	 * journal: the old winner stays serving. */
+	{
+		unsigned w;
+		uint16_t v;
+
+		host_cfg_reset();
+		lens_cal_boot();
+		if (!cfg_cal_put(0x14AAu, 1200u)) {
+			fail("drive-by: the seed put failed");
+		}
+		lens_cfg_request(0x14AA);
+		lens_cal_entry(EM_CAL_AV);
+		lens_cal_flush();
+		for (w = 0; w < 5; w++) {
+			lens_cal_note_move(4000);       /* 1 move: INVALID */
+			lens_cal_tick(1000);
+			lens_cal_tick(11001);
+			lens_cal_flush();
+			lens_cal_boot();                /* the restart's power off */
+		}
+		/* still parked on candidate 0, old winner intact */
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("drive-by: the stalled sweep drifted to %u, "
+			     "expected candidate 650",
+			     lens_cal_effective_type0(0x14AAu));
+		}
+		if (!cfg_cal_get(0x14AAu, &v) || v != 1200u) {
+			fail("drive-by: the old winner did not survive "
+			     "(got %d/%u, expected 1200)",
+			     cfg_cal_get(0x14AAu, &v), v);
+		}
+		if (!cfg_read2(CFG_TYPE_CAL, &(uint32_t){0}, &(uint32_t){0})) {
+			fail("drive-by: the stalled sweep's row vanished");
+		}
+	}
+
+	/* (h) the f/32 gesture landing in the same frame as the final
+	 * window's finish: the armed fin must die with the entry, or the
+	 * flush behind the restarted sweep journals the old best and
+	 * cfg_clears the new sweep's row (review finding). */
+	{
+		unsigned boot, i;
+		uint32_t a;
+		uint16_t cand;
+
+		host_cfg_reset();
+		lens_cal_boot();
+		lens_cfg_request(0x14AA);
+		lens_cal_entry(EM_CAL_AV);
+		for (boot = 0; boot < 9; boot++) {
+			/* a clean window: 8 moves, no faults -> score 0 */
+			for (i = 0; i < 8; i++) {
+				lens_cal_note_move(4000u + 40u * i);
+				lens_cal_tick(1000u + 20u * i);
+			}
+			lens_cal_tick(11001);
+		}
+		/* the sweep just finished -- but before any flush, the
+		 * gesture restarts it */
+		lens_cfg_request(0x14AA);
+		if (!lens_cal_entry(EM_CAL_AV)) {
+			fail("same-frame finish: the entry was refused");
+		}
+		lens_cal_flush();
+		if (!cfg_read2(CFG_TYPE_CAL, &a, &(uint32_t){0})) {
+			fail("same-frame finish: the restarted sweep's row "
+			     "was erased by the old finish");
+		}
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("same-frame finish: the restarted sweep does "
+			     "not serve candidate 650");
+		}
+		if (cfg_cal_get(0x14AAu, &cand)) {
+			fail("same-frame finish: the old best was journaled "
+			     "as a winner (%u)", cand);
+		}
+	}
+
+	/* (h2) a power cut mid-refinement resumes on exactly the candidate
+	 * the session would have served: the +-50 pair is computed at
+	 * serve time from the persisted best, never from a stale freeze. */
+	{
+		unsigned w, i;
+
+		host_cfg_reset();
+		lens_cal_boot();
+		lens_cfg_request(0x14AA);
+		lens_cal_entry(EM_CAL_AV);
+		for (w = 0; w < 7; w++) {
+			/* every stage-1 window faults once -> 133 each;
+			 * ties keep the earlier candidate, so 650 wins */
+			for (i = 0; i < 3; i++) {
+				lens_cal_note_move(4000u + 40u * i);
+				lens_cal_tick(1000u + 20u * i);
+			}
+			lens_cal_note_abort();
+			lens_cal_tick(11001);
+			lens_cal_flush();
+			lens_cal_boot();
+		}
+		if (lens_cal_effective_type0(0x14AAu) != 600u) {
+			fail("refine resume: the first refinement serves %u, "
+			     "expected 600",
+			     lens_cal_effective_type0(0x14AAu));
+		}
+		/* the refinement window is clean -> 600 beats 650@133 */
+		for (i = 0; i < 3; i++) {
+			lens_cal_note_move(4000u + 40u * i);
+			lens_cal_tick(1000u + 20u * i);
+		}
+		lens_cal_tick(11001);
+		lens_cal_flush();
+		lens_cal_boot();                /* power cut before window 8 */
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("refine resume: the second refinement serves %u, "
+			     "expected 600+50=650",
+			     lens_cal_effective_type0(0x14AAu));
+		}
+	}
+
+	/* (b)+(e) the nine-boot schedule, ties broken by schedule order. */
 	{
 		unsigned boot, i;
 		uint16_t seen[9], cand;
@@ -3248,7 +3501,7 @@ int main(void)
 			fail("lens_cal schedule: entry failed");
 		}
 		for (boot = 0; boot < 9; boot++) {
-			seen[boot] = lens_cal_effective_type0(50);
+			seen[boot] = lens_cal_effective_type0(0x14AAu);
 			/* a clean window: 8 moves, no faults -> score 0. */
 			for (i = 0; i < 8; i++) {
 				lens_cal_note_move(4000u + 40u * i);
@@ -3256,24 +3509,24 @@ int main(void)
 			}
 			lens_cal_tick(11001);
 			lens_cal_flush();
-			lens_cal_boot();        /* next boot */
 		}
 		/* stage 1: 650 500 900 1200 1600; stage 2 around the
-		 * schedule-order winner 650: 550, 750. */
+		 * schedule-order winner 650: 600, 700 (best+-50, serve-time
+		 * computed; all windows tie at 0 so the best never moves). */
 		if (memcmp(seen, (const uint16_t[]){ 650, 500, 900, 1200, 1600,
-		                                    300, 2200, 550, 750 },
+		                                    300, 2200, 600, 700 },
 			   sizeof seen) != 0) {
 			fail("lens_cal schedule: served %u %u %u %u %u %u %u "
 			     "%u %u", seen[0], seen[1], seen[2], seen[3],
 			     seen[4], seen[5], seen[6], seen[7], seen[8]);
 		}
 		cand = 0;
-		if (!cfg_cal_get(50, &cand) || cand != 650u) {
+		if (!cfg_cal_get(0x14AAu, &cand) || cand != 650u) {
 			fail("lens_cal schedule: the winner is %d / %u, "
 			     "expected 650 (all tied -> schedule order)",
-			     cfg_cal_get(50, &cand), cand);
+			     cfg_cal_get(0x14AAu, &cand), cand);
 		}
-		if (lens_cal_effective_type0(50) != 650u) {
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
 			fail("lens_cal schedule: a calibrated boot does not "
 			     "serve the winner");
 		}
@@ -3301,7 +3554,7 @@ int main(void)
 		if (cfg_read2(CFG_TYPE_CAL, &(uint32_t){0}, &(uint32_t){0})) {
 			fail("lens_cal idle: the sweep survived 21 idle boots");
 		}
-		if (lens_cal_effective_type0(50) != 0u) {
+		if (lens_cal_effective_type0(0x14AAu) != 0u) {
 			fail("lens_cal idle: an unscored sweep left a value");
 		}
 	}
@@ -3339,7 +3592,7 @@ int main(void)
 
 		/* (a) a journaled winner patches every type 0 row and the
 		 * check word. */
-		cfg_cal_put(50, 650);
+		cfg_cal_put(0x14AAu, 650);
 		optical_patch_build(11);
 		{
 			static const unsigned T0[4] = { OPT_T0_NEAR, OPT_T0_INF,
@@ -3428,7 +3681,7 @@ int main(void)
 		lens_cal_boot();
 		lens_cfg_request(0x14AA);
 		lens_cal_entry(EM_CAL_AV);      /* candidate 650 */
-		cfg_cal_put(50, 700);           /* an older winner */
+		cfg_cal_put(0x14AAu, 700);           /* an older winner */
 		optical_patch_build(11);
 		{
 			unsigned got = optical_patch_file()[OPT_T0_INF]
@@ -3453,41 +3706,44 @@ int main(void)
 	}
 
 	/* (i2d) a boot that resumes the sweep inside the refinement stage
-	 * must reconstruct the stage-2 candidates from the journaled best:
-	 * s2 is RAM-only, and a boot with a stale row used to serve
-	 * candidate 0 -- which the finish then journaled as the winner. */
+	 * must serve the refinement computed from the journaled best:
+	 * the +-50 pair is serve-time, and a boot with a stale row used
+	 * to serve candidate 0 -- which the finish then journaled as the
+	 * winner.  The finish journals only after MIN_SCORED scored
+	 * windows in the session, so the resume runs 6 of them. */
 	{
 		uint32_t v1, v2;
 		uint16_t v = 0xFFFF;
 		unsigned i;
 
 		host_cfg_reset();
-		/* focal 50, idx 8 (the second refinement; stage 1 is now
-		 * seven candidates), best 650/51 */
-		v1 = 50u | (8u << 9) | (0u << 13) | (0u << 15) | (650u << 20);
+		/* focal 50, idx 3 (mid stage 1), best 650/51, fresh: the
+		 * resume serves 1200 and has 6 scored windows to the
+		 * finish -- just over the MIN_SCORED guard. */
+		v1 = 50u | (3u << 9) | (1u << 14)
+		   | (650u << 20);               /* fresh, best 650 */
 		v2 = 51u;
 		cfg_write2(CFG_TYPE_CAL, v1, v2);
 		lens_cal_boot();
-		if (lens_cal_effective_type0(50) != 750u) {
-			fail("lens_cal resume: a stage-2 boot serves %u, "
-			     "expected the recomputed refinement 750",
-			     lens_cal_effective_type0(50));
+		if (lens_cal_effective_type0(0x14AAu) != 1200u) {
+			fail("lens_cal resume: a stage-1 boot serves %u, "
+			     "expected stage1[3] 1200",
+			     lens_cal_effective_type0(0x14AAu));
 		}
-		/* one scored window carries idx past the schedule: the
-		 * finish journals the winner, and it must not be 0. */
-		for (i = 0; i < 1; i++) {
+		/* 6 scored windows reach the finish: all clean, so the
+		 * resume's first window (1200, score 0) beats 650@51 and
+		 * the finish journals 1200. */
+		for (i = 0; i < 6; i++) {
 			lens_cal_note_move(4000);
 			lens_cal_note_move(4100);
 			lens_cal_note_move(4200);
 			lens_cal_tick(1000);
 			lens_cal_tick(11001);
 			lens_cal_flush();
-			lens_cal_boot();
 		}
-		cfg_cal_get(50, &v);
-		if (v == 0u || v == 0xFFFFu) {
-			fail("lens_cal resume: the journal took %u, expected "
-			     "750", v);
+		if (!cfg_cal_get(0x14AAu, &v) || v != 1200u) {
+			fail("lens_cal resume: the journal took %d/%u, "
+			     "expected 1200", cfg_cal_get(0x14AAu, &v), v);
 		}
 	}
 
@@ -3513,10 +3769,10 @@ int main(void)
 		host_body_frame(f, n);
 		em_poll();
 		request(0x0A, 0x81, 0x00, 0x00);        /* capture end */
-		if (lens_cal_effective_type0(35) != 650u) {
+		if (lens_cal_effective_type0(0x13AAu) != 650u) {
 			fail("wiring: the 0x03-channel f/32 did not enter the "
 			     "sweep (served %u)",
-			     lens_cal_effective_type0(35));
+			     lens_cal_effective_type0(0x13AAu));
 		}
 		/* and another dial code on 0x03 clears the armed gesture */
 		f[11] = 0xAA;
@@ -3526,7 +3782,7 @@ int main(void)
 		request(0x0A, 0x82, 0x00, 0x00);
 		/* sweep already active: this must NOT restart entry -- check
 		 * it did not clear/re-enter by serving the same candidate */
-		if (lens_cal_effective_type0(35) != 650u) {
+		if (lens_cal_effective_type0(0x13AAu) != 650u) {
 			fail("wiring: the second capture disturbed the sweep");
 		}
 	}
@@ -3549,11 +3805,11 @@ int main(void)
 			lens_cal_flush();
 			lens_cal_boot();
 		}
-		if (cfg_cal_get(50, &(uint16_t){0})) {
+		if (cfg_cal_get(0x14AAu, &(uint16_t){0})) {
 			fail("lens_cal finish: an unscored sweep journaled "
 			     "the default 650");
 		}
-		if (lens_cal_effective_type0(50) != 0u) {
+		if (lens_cal_effective_type0(0x14AAu) != 0u) {
 			fail("lens_cal finish: an unscored sweep left a value");
 		}
 	}
@@ -3575,7 +3831,7 @@ int main(void)
 			fail("wiring: the f/32 aperture command got no reply");
 		}
 		request(0x0A, 0x61, 0x00, 0x00);        /* capture end: entry */
-		if (lens_cal_effective_type0(50) != 650u) {
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
 			fail("wiring: the f/32 capture did not start the sweep");
 		}
 
@@ -3633,15 +3889,15 @@ int main(void)
 			fail("wiring: the flush did not advance the candidate "
 			     "(state %08x)", (unsigned)s1);
 		}
-		if (lens_cal_effective_type0(50) != 500u
+		if (lens_cal_effective_type0(0x14AAu) != 500u
 		    || !em_restart_due) {
 			fail("wiring: after the close the candidate is %u and "
-			     "restart is %d", lens_cal_effective_type0(50),
+			     "restart is %d", lens_cal_effective_type0(0x14AAu),
 			     em_restart_due);
 		}
 		/* the restart path (main.c) boots the calibration again. */
 		lens_cal_boot();
-		if (lens_cal_restart || lens_cal_effective_type0(50) != 500u) {
+		if (lens_cal_restart || lens_cal_effective_type0(0x14AAu) != 500u) {
 			fail("wiring: the boot after the flush did not take the "
 			     "next candidate");
 		}
