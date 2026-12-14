@@ -2612,11 +2612,13 @@ int main(void)
 		}
 		if (g_macro_near && g_homed) {
 			/* Homed at the infinity stop (position 0): the macro
-			 * working point is the OPPOSITE end -- drive the full
-			 * travel, the nearest-focus stop. */
+			 * working point is the OPPOSITE end -- drive the near
+			 * stop minus a small margin: slamming the mechanical
+			 * end stalls the motor (2026-12-14 field report). */
 			g_macro_near = 0;
-			focus_run(FOCUS_TRAVEL_COUNTS,
-			          focus_counts_to_em06(FOCUS_TRAVEL_COUNTS),
+			focus_run(FOCUS_TRAVEL_COUNTS - MACRO_NEAR_MARGIN,
+			          focus_counts_to_em06(FOCUS_TRAVEL_COUNTS
+			                               - MACRO_NEAR_MARGIN),
 			          &STOCK);
 		}
 		if (g_homed && step == 0) {

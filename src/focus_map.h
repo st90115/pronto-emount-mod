@@ -32,6 +32,10 @@
 /* Counts from the infinity stop to the close-focus stop. */
 #define FOCUS_TRAVEL_COUNTS   5952
 
+/* Macro near-mode stops this short of the close stop: driving the
+ * mechanical end stalls the motor (~2% of travel). */
+#define MACRO_NEAR_MARGIN     128
+
 /* The travel this adapter advertises in message 0x06. */
 #define FOCUS_EM06_LO         4144
 #define FOCUS_EM06_HI         (FOCUS_EM06_LO + FOCUS_TRAVEL_COUNTS / FOCUS_COUNTS_PER_UNIT)
