@@ -185,7 +185,7 @@ static void cal_page(const struct lens_cal_report *r)
 }
 
 /* THE LENS RESTART, after the 0x0A that ends a capture that chose another
- * lens entry or armed the f/1.2 hardware switch (emount.c).
+ * lens entry or armed the f/1.3 hardware switch (emount.c).
  * Save the new entry and version, then raise XDETECT so the body sees the
  * lens removed and attaches it again from cold, loading it -- expected, not
  * yet measured.  The flash writes stall the CPU for a few ms; nothing is
@@ -676,6 +676,8 @@ static uint8_t home_still_for(struct home_still *st, uint32_t ms,
  * record is the minimum its reset found. */
 #define HOME_SANE_COUNTS    40
 static uint8_t  g_home_tried;       /* home_from_cfg ran this boot */
+static uint8_t  g_macro_legged;     /* the macro entry drive ran this latch */
+static uint8_t  g_macro_near;       /* homed: now drive to the near end */
 static uint8_t  g_enc_settled;
 static uint8_t  g_enc_win_open;
 static uint8_t  g_enc_wins;
@@ -2571,11 +2573,53 @@ int main(void)
 		if (!g_homed) {
 			enc_settle_poll();
 			if (g_enc_settled && !g_home_tried) {
-				home_from_cfg();
+				if (lens_cfg_macro()) {
+					/* Manual-mode entry: the stored HOME
+					 * would trust wherever the mechanism
+					 * sat through the restart -- drive
+					 * the stop; the near mode continues
+					 * to the near end below (infinity
+					 * mode stops right here). */
+					g_home_tried   = 1;
+					g_macro_legged = 1;
+					if (lens_cfg_mode() == 1) {
+						g_macro_near = 1;
+					}
+				} else {
+					home_from_cfg();
+				}
 			}
+		}
+		/* MANUAL-MODE ENTRY, running system: the latch can be set by
+		 * a commit that never power-cycles the adapter, and then the
+		 * boot path below never runs -- drive the stop from here,
+		 * once per latch episode. */
+		if (lens_cfg_macro() && !g_macro_legged && g_homed && step == 1) {
+			g_macro_legged  = 1;
+			if (lens_cfg_mode() == 1) {
+				g_macro_near    = 1;
+			}
+			g_homed         = 0;
+			g_home_tried    = 1;
+			em_reset_wanted = 1;
+		}
+		if (!lens_cfg_macro()) {
+			g_macro_legged = 0;
+			g_macro_near   = 0;
 		}
 		if (!g_aborted && !g_homed && g_home_tried && em_reset_wanted) {
 			motor_reset();
+		}
+		if (g_macro_near && g_homed) {
+			/* Homed at the infinity stop (position 0): the macro
+			 * working point is the OPPOSITE end -- drive the near
+			 * stop minus a small margin: slamming the mechanical
+			 * end stalls the motor (2026-12-14 field report). */
+			g_macro_near = 0;
+			focus_run(FOCUS_TRAVEL_COUNTS - MACRO_NEAR_MARGIN,
+			          focus_counts_to_em06(FOCUS_TRAVEL_COUNTS
+			                               - MACRO_NEAR_MARGIN),
+			          &STOCK);
 		}
 		if (g_homed && step == 0) {
 			mf_after_homing();

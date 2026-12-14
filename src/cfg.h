@@ -31,8 +31,10 @@
  * old row -- an index into a different table -- is never reinterpreted. */
 #define CFG_TYPE_LENS   CFG_FOURCC('L', 'E', 'N', '2')
 
-/* The hardware version the user chose, 1 or 2 (lens_cfg.h, the f/1.2
- * switch).  Absent reads as 2. */
+/* The hardware version the user chose, 1 or 2 (lens_cfg.h).  Absent reads
+ * as 2.  Bit 8 is the gesture seen latch, bits 9-10 the manual mode (1 =
+ * macro/near, 2 = infinity; lens_cfg.c); a host-written row carries the
+ * version alone -- all latches clear. */
 #define CFG_TYPE_HW     CFG_FOURCC('H', 'W', 'V', '2')
 
 /* The exit-pupil sweep in flight (lens_cal.h): v1 packs the sweep state,

@@ -4042,68 +4042,206 @@ int main(void)
 			}
 		}
 
-		/* THE f/1.2 SWITCH.  The boot's first armed request + commit
-		 * flips v2 -> v1 and persists.  Holding the dial, or leaving
-		 * and returning, does nothing for the rest of this boot;
-		 * power cycling re-arms the switch. */
+		/* THE f/1.2 MACRO ENTRY.  The boot's first armed request +
+		 * commit sets the macro latch (cfg HW bit9) and persists it;
+		 * the firmware no longer flips the hardware version.  Dialing
+		 * away disarms, and leaving f/1.2 after the latch clears it
+		 * at the next commit; a power cycle reads the latch back. */
 		host_cfg_reset();
+		lens_cfg_boot();
+		if (lens_cfg_macro()) {
+			fail("a bare boot has the macro latch set");
+		}
+		lens_cfg_request(EM_HW_SWITCH_AV);
+		lens_cfg_request(0x1300);            /* dial away disarms */
+		lens_cfg_commit();
+		if (lens_cfg_macro()) {
+			fail("an armed request fired although the dial left "
+			     "f/1.2 before the commit");
+		}
+		lens_cfg_request(EM_HW_SWITCH_AV);   /* back: re-armed */
+		lens_cfg_commit();
+		if (!lens_cfg_macro()) {
+			fail("the f/1.2 first shot did not enter macro mode");
+		}
+		{
+			uint32_t hw;
+			if (!cfg_read(CFG_TYPE_HW, &hw) || !(hw & 0x200u)) {
+				fail("the macro latch is not persisted in the "
+				     "saved HW row (hw=%#x)", (unsigned)hw);
+			}
+		}
+		lens_cfg_boot();                     /* the power cycle reads it back */
+		if (!lens_cfg_macro()) {
+			fail("the macro latch did not survive the boot");
+		}
+		lens_cfg_request(0x1300);            /* dial away clears at commit */
+		lens_cfg_commit();
+		if (lens_cfg_macro()) {
+			fail("leaving f/1.2 did not clear the macro latch");
+		}
+		if (lens_cfg_hw_version() != 2u) {
+			fail("macro entry changed the hardware version (now %u)",
+			     lens_cfg_hw_version());
+		}
+		/* The latch must survive the restart: the commit raises
+		 * XDETECT, the body cuts power, and the cold boot reads the
+		 * saved row.  A later armed request with the latch already
+		 * set just rewrites it -- the version stays untouched. */
+		lens_cfg_request(EM_HW_SWITCH_AV);
+		lens_cfg_commit();
 		lens_cfg_boot();
 		lens_cfg_request(EM_HW_SWITCH_AV);
 		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("f/1.2 switch left hardware version %u, expected 1",
-			     lens_cfg_hw_version());
-		}
-		lens_cfg_request(EM_HW_SWITCH_AV);
-		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("holding f/1.2 flipped again, to %u",
-			     lens_cfg_hw_version());
-		}
-		lens_cfg_request(0x1300);
-		lens_cfg_request(EM_HW_SWITCH_AV);
-		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("a later f/1.2 visit flipped to %u, expected "
-			     "no action this boot (version 1)",
-			     lens_cfg_hw_version());
-		}
-		lens_cfg_boot();                     /* the power cycle re-arms */
-		if (lens_cfg_hw_version() != 1u) {
-			fail("saved hardware version did not survive boot: %u",
-			     lens_cfg_hw_version());
-		}
-		lens_cfg_request(0x1300);            /* the dial leaves f/1.2 ... */
-		lens_cfg_request(EM_HW_SWITCH_AV);   /* ... and returns */
-		lens_cfg_commit();
 		if (lens_cfg_hw_version() != 2u) {
-			fail("the re-armed f/1.2 switch did not flip (version "
-			     "%u)", lens_cfg_hw_version());
+			fail("a commit at f/1.2 flipped the version (now %u)",
+			     lens_cfg_hw_version());
+		}
+		/* Macro latched: a body Move is counted but never executed --
+		 * em_focus_pending stays clear, the reply side is untouched. */
+		{
+			uint8_t f[40];
+			uint16_t n = 27, tgt = 4000;
+
+			memset(f, 0, sizeof f);
+			f[0] = 0xF0;
+			f[1] = (uint8_t)n;
+			f[3] = 0x01;                    /* normal class */
+			f[4] = 0x80;
+			f[5] = 0x04;
+			f[16] = 0x41;                   /* the mode byte */
+			f[19] = 0x1D;
+			f[20] = (uint8_t)tgt;
+			f[21] = (uint8_t)(tgt >> 8);
+			f[n - 1] = 0x55;
+			em_focus_pending = 0;
+			host_millis = 20000;
+			{
+				unsigned seen_before = (unsigned)sent_n;
+
+				host_body_frame(f, n);
+				em_poll();
+				if (em_focus_pending) {
+					fail("macro: a body Move was executed");
+				}
+				/* events ride a later frame's tail: the
+				 * status pair goes on the body's frame
+				 * sync pulse */
+				{
+					unsigned k;
+
+					for (k = 0; k < 4; k++) {
+						host_frame_sync();
+						em_poll();
+					}
+				}
+				/* THE COMPLETION EVENT: a dropped Move must
+				 * still post its 0x1D -- the body releases
+				 * the shutter on it, and a silent drop
+				 * locks the release. */
+				{
+					unsigned i;
+					int got = 0;
+
+					for (i = seen_before; i < (unsigned)sent_n && !got; i++) {
+						uint16_t b;
+
+						for (b = 6; b + 1 < sent_len[i]; b++) {
+							if (sent[i][b] == 0x1Du) {
+								got = 1;
+							}
+						}
+					}
+					if (!got) {
+						fail("macro: the dropped Move "
+						     "posted no completion "
+						     "event (0x1D)");
+					}
+				}
+			}
+			lens_cfg_request(0x1300);       /* dial away: AF again */
+			lens_cfg_commit();
+			if (lens_cfg_macro()) {
+				fail("macro: dialing away left the latch set");
+			}
+			em_focus_pending = 0;
+			f[4] = 0x81;
+			host_millis = 20100;
+			host_body_frame(f, n);
+			em_poll();
+			if (!em_focus_pending) {
+				fail("macro: after leaving f/1.2 a body Move "
+				     "was ignored");
+			}
+		}
+		/* Leaving f/1.2 for the slot the dial came from must still
+		 * schedule the restart whose commit clears the latch: the
+		 * same-slot early return in lens_cfg_request would swallow
+		 * it (final review, critical 2).  Real path: a 0x1B at the
+		 * current slot, then the capture end. */
+		lens_cfg_request(EM_HW_SWITCH_AV);   /* re-latch */
+		lens_cfg_commit();
+		if (!lens_cfg_macro()) {
+			fail("macro: the re-arm commit did not latch");
+		}
+		em_restart_due = 0;
+		lens_changed = 0;      /* the host build has no main loop to clear it */
+		if (aperture_cmd(0x82, 0x1300) < 0) {
+			fail("macro: the same-slot 0x1B drew no reply");
+		}
+		request(0x0A, 0x83, 0x00, 0x00);     /* the capture end */
+		if (!em_restart_due) {
+			fail("macro: the same-slot dial-away did not "
+			     "schedule the clearing restart");
+		}
+		lens_cfg_commit();                   /* the restart's commit */
+		if (lens_cfg_macro()) {
+			fail("macro: the same-slot dial-away left the latch");
 		}
 		if (em_focal_mm10 != 280u) {
-			fail("the switch boot disturbed the lens choice: "
+			fail("the f/1.2 commits disturbed the lens choice: "
 			     "focal %u, expected the dialed 28 mm (280)",
 			     em_focal_mm10);
 		}
-		/* The latch must survive the restart: the flip raises XDETECT,
-		 * the body cuts power, and the cold boot reads the saved row --
-		 * where "the dial sits at f/1.2" has to be, or every shot at
-		 * f/1.2 toggles once more. */
+		host_cfg_reset();
+		/* THE f/1.1 INFINITY ENTRY: same machinery as the macro one,
+		 * but mode 2 -- the stop drive alone is the working point. */
 		host_cfg_reset();
 		lens_cfg_boot();
-		lens_cfg_request(EM_HW_SWITCH_AV);
+		lens_cfg_request(EM_INF_SWITCH_AV);
 		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("switch setup left hardware version %u, expected 1",
-			     lens_cfg_hw_version());
+		if (lens_cfg_macro() == 0u || lens_cfg_mode() != 2u) {
+			fail("the f/1.1 first shot did not enter infinity "
+			     "mode (mode %u)", lens_cfg_mode());
+		}
+		{
+			uint32_t hw;
+			if (!cfg_read(CFG_TYPE_HW, &hw) || !(hw & 0x400u)) {
+				fail("the infinity latch is not persisted in "
+				     "bit 10 (hw=%#x)", (unsigned)hw);
+			}
 		}
 		lens_cfg_boot();
+		if (lens_cfg_mode() != 2u) {
+			fail("the infinity mode did not survive the boot");
+		}
+		lens_cfg_request(0x1300);
+		lens_cfg_commit();
+		if (lens_cfg_mode() != 0u) {
+			fail("leaving f/1.1 did not clear infinity mode");
+		}
+		/* the two gestures must not cross-contaminate */
 		lens_cfg_request(EM_HW_SWITCH_AV);
 		lens_cfg_commit();
-		if (lens_cfg_hw_version() != 1u) {
-			fail("the latch did not survive the restart: cold boot "
-			     "with the dial at f/1.2 flipped again, to %u",
-			     lens_cfg_hw_version());
+		if (lens_cfg_mode() != 1u) {
+			fail("f/1.3 after f/1.1 armed the wrong mode (%u)",
+			     lens_cfg_mode());
+		}
+		lens_cfg_request(EM_INF_SWITCH_AV);
+		lens_cfg_commit();
+		if (lens_cfg_mode() != 2u) {
+			fail("f/1.1 after f/1.3 armed the wrong mode (%u)",
+			     lens_cfg_mode());
 		}
 		host_cfg_reset();
 	}

@@ -13,9 +13,9 @@
  * THE HARDWARE VERSION is a runtime setting, also in flash (CFG_TYPE_HW):
  * v1 mechanisms have no margin at infinity, so homing takes the lowest
  * reading of the drive instead of where the mechanism comes to rest, and
- * every wake is a cold start (main.c).  The user switches on the camera by
- * dialing f/1.2 (EM_HW_SWITCH_AV) and taking a shot -- see
- * lens_cfg_request.
+ * every wake is a cold start (main.c).  The host tool writes it
+ * (ea9up write-params --hw); the firmware never changes it -- dialing
+ * f/1.3 (EM_HW_SWITCH_AV) now enters macro mode, see lens_cfg_request.
  */
 #ifndef LENS_CFG_H
 #define LENS_CFG_H
@@ -54,14 +54,17 @@ void lens_cfg_select(uint8_t idx);
 void lens_cfg_apply(uint8_t idx);
 
 /* SWITCHING BY APERTURE.  A 0x1B request for a preset's dial code picks that
- * entry.  A request for f/1.2 (EM_HW_SWITCH_AV) selects no lens: it arms the
- * hardware-version toggle, which flips v1 <-> v2 once the capture ends
- * (lens_cfg_commit) -- and cannot re-arm until some other code was seen, so
- * holding the dial at f/1.2 toggles exactly once.  Called from the frame
- * handler; nothing is written yet.  lens_changed: the selection now differs
- * from the entry booted with; lens_hw_toggle: a version flip is armed.
- * After the 0x0A that ends the capture, the main loop commits and restarts
- * the lens (main.c, lens_restart). */
+ * entry.  A request for f/1.3 (EM_HW_SWITCH_AV) selects no lens: it arms the
+ * macro entry, whose commit sets the macro latch (HW bit9) once the capture
+ * ends (lens_cfg_commit) -- and cannot re-arm until some other code was
+ * seen, so holding the dial at f/1.3 arms exactly once.  Dialing away from
+ * f/1.3 disarms, and a later commit clears a set latch (normal AF again).
+ * Called from the frame handler; nothing is written yet.  lens_changed: the
+ * selection now differs from the entry booted with; lens_hw_toggle: macro
+ * entry is armed.  After the 0x0A that ends the capture, the main loop
+ * commits and restarts the lens (main.c, lens_restart). */
+uint8_t lens_cfg_macro(void);   /* any manual mode (near or infinity) is latched */
+uint8_t lens_cfg_mode(void);    /* 0 none, 1 macro/near, 2 infinity */
 void lens_cfg_request(uint16_t av);
 void lens_cfg_commit(void);
 extern volatile uint8_t lens_changed;
