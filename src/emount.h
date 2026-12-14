@@ -415,7 +415,7 @@ uint16_t em_defocus_scale(void);
  *
  * The high byte alone is legible: 0x11 = 17, and 17 - 0x10 = 1 = AV's whole
  * part, so the whole stops read off the top byte and the low byte is the
- * fraction of a stop.  f/1.2 is 0x10AA, f/1.4 is 0x1100, f/2.8 is 0x1300.
+ * fraction of a stop.  f/1.3 (displayed as such on this body; 0x10AA) is 0x10AA, f/1.4 is 0x1100, f/2.8 is 0x1300.
  *
  * The OTHER encoding, the Canon-convention descriptor of message 0x05
  * pl[44..59], is derived from these by EM_AV_DESC (emount_packets.c) rather
@@ -428,7 +428,7 @@ uint16_t em_defocus_scale(void);
  * input channel it has, so the declared range opens far enough to cover every
  * dial stop: each one selects a lens entry (lens_table.c) -- the dial is set
  * to focal / 10, on the nearest third stop, f/1.4 for the 14 mm through
- * f/32 for the 320 mm.  f/1.2, one stop below the 14 mm's f/1.4, selects no
+ * f/32 for the 320 mm.  f/1.3 (displayed as such on this body; 0x10AA), one stop below the 14 mm's f/1.4, selects no
  * lens: it is reserved as the hardware-version switch (lens_cfg.c), which is
  * why the maximum sits there rather than at f/1.4.
  *
@@ -453,7 +453,7 @@ uint16_t em_defocus_scale(void);
                                          * lets the dial reach f/32 at all, and f/32 is the exit-pupil
                                          * calibration entry code (src/lens_cal.h), not a preset */
 #define EM_CAL_AV        0x1A00u        /* == EM_APERTURE_MIN; named for the lens_cal.c match */
-#define EM_HW_SWITCH_AV  0x10AAu        /* f/1.2, inside the range now: the one-shot hw-version
+#define EM_HW_SWITCH_AV  0x10AAu        /* f/1.3 (displayed as such on this body; 0x10AA), inside the range now: the one-shot hw-version
                                          * switch gesture (lens_cfg.c) */
 
 /* An aperture value (256 x AV + 4096) as message 0x05's descriptor byte: 1/8
@@ -471,7 +471,7 @@ extern volatile uint16_t em_aperture_req;
  * command is echoed in its reply only, and 0x05 never moves (stock's dynamic
  * behaviour; moving it reads to the body as an iris worth verifying, the AFS
  * black screen).  em_restart_due: that 0x0A found a new lens entry chosen or
- * the f/1.2 hardware switch armed; the main loop restarts the lens
+ * the f/1.3 (displayed as such on this body; 0x10AA) hardware switch armed; the main loop restarts the lens
  * (main.c, lens_restart). */
 extern uint16_t em_aperture_now;
 extern volatile uint8_t em_restart_due;

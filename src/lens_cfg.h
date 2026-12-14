@@ -15,7 +15,7 @@
  * reading of the drive instead of where the mechanism comes to rest, and
  * every wake is a cold start (main.c).  The host tool writes it
  * (ea9up write-params --hw); the firmware never changes it -- dialing
- * f/1.2 (EM_HW_SWITCH_AV) now enters macro mode, see lens_cfg_request.
+ * f/1.3 (displayed as such on this body; 0x10AA) (EM_HW_SWITCH_AV) now enters macro mode, see lens_cfg_request.
  */
 #ifndef LENS_CFG_H
 #define LENS_CFG_H
@@ -54,11 +54,11 @@ void lens_cfg_select(uint8_t idx);
 void lens_cfg_apply(uint8_t idx);
 
 /* SWITCHING BY APERTURE.  A 0x1B request for a preset's dial code picks that
- * entry.  A request for f/1.2 (EM_HW_SWITCH_AV) selects no lens: it arms the
+ * entry.  A request for f/1.3 (displayed as such on this body; 0x10AA) (EM_HW_SWITCH_AV) selects no lens: it arms the
  * macro entry, whose commit sets the macro latch (HW bit9) once the capture
  * ends (lens_cfg_commit) -- and cannot re-arm until some other code was
- * seen, so holding the dial at f/1.2 arms exactly once.  Dialing away from
- * f/1.2 disarms, and a later commit clears a set latch (normal AF again).
+ * seen, so holding the dial at f/1.3 (displayed as such on this body; 0x10AA) arms exactly once.  Dialing away from
+ * f/1.3 (displayed as such on this body; 0x10AA) disarms, and a later commit clears a set latch (normal AF again).
  * Called from the frame handler; nothing is written yet.  lens_changed: the
  * selection now differs from the entry booted with; lens_hw_toggle: macro
  * entry is armed.  After the 0x0A that ends the capture, the main loop
