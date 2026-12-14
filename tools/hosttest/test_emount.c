@@ -4097,6 +4097,45 @@ int main(void)
 			fail("a commit at f/1.2 flipped the version (now %u)",
 			     lens_cfg_hw_version());
 		}
+		/* Macro latched: a body Move is counted but never executed --
+		 * em_focus_pending stays clear, the reply side is untouched. */
+		{
+			uint8_t f[40];
+			uint16_t n = 27, tgt = 4000;
+
+			memset(f, 0, sizeof f);
+			f[0] = 0xF0;
+			f[1] = (uint8_t)n;
+			f[3] = 0x01;                    /* normal class */
+			f[4] = 0x80;
+			f[5] = 0x04;
+			f[16] = 0x41;                   /* the mode byte */
+			f[19] = 0x1D;
+			f[20] = (uint8_t)tgt;
+			f[21] = (uint8_t)(tgt >> 8);
+			f[n - 1] = 0x55;
+			em_focus_pending = 0;
+			host_millis = 20000;
+			host_body_frame(f, n);
+			em_poll();
+			if (em_focus_pending) {
+				fail("macro: a body Move was executed");
+			}
+			lens_cfg_request(0x1300);       /* dial away: AF again */
+			lens_cfg_commit();
+			if (lens_cfg_macro()) {
+				fail("macro: dialing away left the latch set");
+			}
+			em_focus_pending = 0;
+			f[4] = 0x81;
+			host_millis = 20100;
+			host_body_frame(f, n);
+			em_poll();
+			if (!em_focus_pending) {
+				fail("macro: after leaving f/1.2 a body Move "
+				     "was ignored");
+			}
+		}
 		if (em_focal_mm10 != 280u) {
 			fail("the f/1.2 commits disturbed the lens choice: "
 			     "focal %u, expected the dialed 28 mm (280)",

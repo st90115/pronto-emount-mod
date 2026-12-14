@@ -126,7 +126,7 @@ void lens_cfg_commit(void)
 		cfg_write(CFG_TYPE_HW,
 			  (uint32_t)g_hw_version | 0x100u | 0x200u);
 		lens_hw_toggle = 0;
-	} else if (g_macro) {                /* the dial left f/1.2: restore AF */
+	} else if (g_macro && !g_hw_seen) {  /* the dial left f/1.2: restore AF */
 		g_macro = 0;
 		cfg_write(CFG_TYPE_HW, (uint32_t)g_hw_version);
 	}

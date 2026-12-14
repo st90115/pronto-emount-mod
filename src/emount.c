@@ -1047,6 +1047,11 @@ static void focus_cmd_set(const struct em_focus_cmd *c)
 	/* wraps naturally at 256 -- the ring index is taken modulo the
 	 * window, so a saturating counter here would freeze on slot 7 */
 	g_scale_tn++;
+	if (lens_cfg_macro()) {
+		return;         /* macro mode: every body motor command is
+		                 * ignored; replies are built on the reply
+		                 * side and unaffected */
+	}
 	g_cmd = *c;
 	em_focus_pending = 1;
 }
