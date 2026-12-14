@@ -163,7 +163,9 @@ RELDIR ?= $(HOME)/Projects/EA9-flash/releases
 release:
 	@$(MAKE) --no-print-directory BUILD=release all
 ifneq ($(VER),)
-	@test -n "$(VER)" && cp $(TARGET).bin $(RELDIR)/ea9-$(VER)-release.bin
+	# $(TARGET) in THIS make is the debug binary (BUILD is unset here) --
+	# ship the inner build's output explicitly, never the debug image.
+	@test -n "$(VER)" && cp $(OUT)/ea9-rebuild-release.bin $(RELDIR)/ea9-$(VER)-release.bin
 	@printf '{"version":"$(VER)","sha256":"%s"}\n' \
 	  $$(sha256sum $(RELDIR)/ea9-$(VER)-release.bin | cut -d' ' -f1) \
 	  > $(RELDIR)/ea9-$(VER)-manifest.json

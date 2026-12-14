@@ -14,11 +14,25 @@
                                    * A7M3 half-press pan turns in only ~5 absolute
                                    * targets per 10 s window, and every window read
                                    * INVALID (measured, dumps/cal.bin 2026-12-07). */
-#define MAX_RETRIES  3u          /* INVALID x3 advances the candidate unscored */
-#define IDLE_BOOTS   20u         /* boots with no scored window: sweep dies */
+#define IDLE_BOOTS   20u         /* boots with no scored window: sweep dies.
+                                   * A candidate now waits FOREVER for its
+                                   * scored window, so the sweep can stall
+                                   * many boots -- the idle field got the
+                                   * retries bits back (a candidate no
+                                   * longer advances on retries) and holds
+                                   * 5 of them again. */
+#define MIN_SCORED   5u          /* A finish is now reached only through
+                                   * scored windows (an INVALID candidate
+                                   * waits, never advances), so the finish
+                                   * itself is always qualified; the guard
+                                   * remains for the IDLE retire path, and
+                                   * as a belt for future schedule edits. */
 #define STAGE1_N     7u
 #define SCHEDULE_N   9u          /* stage 1 + two refinements */
-#define SCORE_CAP    0xFFFFu
+#define REFINE_STEP  50u         /* the +-50 refinement: the +-100 grid could
+                                   * only ever land the winner on a round
+                                   * hundred (100 counts ~ 6 mm of exit pupil) */
+#define SCORE_CAP    0x7FFFu     /* v2's top bit carries the qual verdict */
 #define SENTINEL     0x7FFFu
 
 /* The stage-1 schedule, nearest the physical anchor first: ties in score
@@ -33,11 +47,17 @@ static uint8_t  sweep;          /* a sweep is in flight */
 static uint16_t s_focal;        /* the focal the sweep is bound to, mm */
 static uint16_t s_key;          /* the journal key: the slot's select_av */
 static uint8_t  s_idx;          /* 0..SCHEDULE_N-1: the candidate being served */
-static uint8_t  s_retries;      /* consecutive INVALID windows */
 static uint8_t  s_idle;         /* consecutive boots with no scored window */
+static uint8_t  s_qual;         /* the persisted MIN_SCORED verdict */
 static uint16_t s_best;         /* the best value so far */
 static uint16_t s_best_score;
-static uint16_t s2[2];          /* the stage-2 refinements, frozen at entry */
+static uint8_t  s_fresh;        /* the sweep was started by the f/32
+                                 * gesture (persisted, bit 31): a boot
+                                 * that finds BOTH an old journal winner
+                                 * and a fresh row keeps the sweep -- its
+                                 * candidate shadows the winner in flight
+                                 * -- where a stale row (forgotten sweep,
+                                 * no gesture) still retires */
 
 /* Flash writes are deferred to lens_cal_flush(): close_window runs in the
  * chip-select interrupt (emount.c on_cs_edge -> em_rx_drain), and an erase
@@ -47,8 +67,12 @@ static uint16_t s2[2];          /* the stage-2 refinements, frozen at entry */
  * sanctioned. */
 static uint8_t  s_flush_state;  /* the sweep row changed: cfg_write2 due */
 static uint8_t  s_flush_fin;    /* the sweep finished: journal + clear due */
-static uint8_t  s_flush_del;    /* entry restarted a sweep: cfg_cal_del due */
 static uint8_t  s_jrnl_full;    /* the journal row had no room */
+static uint8_t  s_scored;       /* scored windows this power session; a
+                                 * finish journals only above MIN_SCORED.
+                                 * RAM-only: a sweep split across power
+                                 * cuts under-qualifies and journals
+                                 * nothing -- the safe direction. */
 static uint8_t  s_rep_pending;  /* a window closed: report due */
 static uint8_t  s_rep_status;
 static uint16_t s_rep_cand;     /* the candidate the closed window served */
@@ -96,35 +120,47 @@ static uint16_t candidate(uint8_t idx)
 	if (idx < STAGE1_N) {
 		return stage1[idx];
 	}
-	return s2[idx - STAGE1_N];
+	/* The refinement is computed at serve time from the current best,
+	 * never frozen: best only changes at a window close, so the value
+	 * a boot serves is a pure function of (idx, persisted best) --
+	 * a power cut mid-refinement resumes on exactly the candidate it
+	 * would have served anyway. */
+	if (idx == STAGE1_N) {
+		return s_best >= 200u + REFINE_STEP ? s_best - REFINE_STEP : 200u;
+	}
+	return s_best + REFINE_STEP <= 4095u ? s_best + REFINE_STEP : 4095u;
 }
 
-/* v1 = focal | idx<<9 | retries<<12 | idle<<14 | best<<19, v2 = score. */
+/* v1 = focal | idx<<9 | qual<<13 | fresh<<14 | idle<<15 (5 bits,
+ * saturating) | best<<20 (12 bits).  v2 = score (15 bits, capped) with
+ * the qual verdict MOVED into v1: qual is the persisted MIN_SCORED
+ * result -- each window close reboots the MCU (the body power-offs on
+ * XDETECT), so the scored count itself cannot survive to the finish;
+ * the verdict bit does.  (The finish is only reachable through scored
+ * windows now, so qual is mostly vestigial -- the IDLE retire path
+ * still consults it.) */
 static void persist(void)
 {
 	uint32_t v1 = (uint32_t)s_focal
 	            | (uint32_t)s_idx << 9
-	            | (uint32_t)s_retries << 13
-	            | (uint32_t)s_idle << 15
+	            | (uint32_t)s_qual << 13
+	            | (uint32_t)s_fresh << 14
+	            | (uint32_t)(s_idle > 31u ? 31u : s_idle) << 15
 	            | (uint32_t)s_best << 20;
+	uint32_t v2 = (uint32_t)s_best_score;
 
-	cfg_write2(CFG_TYPE_CAL, v1, s_best_score);
+	cfg_write2(CFG_TYPE_CAL, v1, v2);
 }
 
 static void unpack(uint32_t v1, uint32_t v2)
 {
 	s_focal      = (uint16_t)(v1 & 0x1FFu);
 	s_idx        = (uint8_t)((v1 >> 9) & 0xFu);
-	s_retries    = (uint8_t)((v1 >> 13) & 3u);
-	s_idle       = (uint8_t)((v1 >> 15) & 31u);
-	s_best       = (uint16_t)((v1 >> 20) & 0x7FFu);
+	s_qual       = (uint8_t)((v1 >> 13) & 1u);
+	s_fresh      = (uint8_t)((v1 >> 14) & 1u);
+	s_idle       = (uint8_t)((v1 >> 15) & 0x1Fu);
+	s_best       = (uint16_t)((v1 >> 20) & 0xFFFu);
 	s_best_score = (uint16_t)v2;
-}
-
-static void freeze_stage2(void)
-{
-	s2[0] = (uint16_t)(s_best >= 100u ? s_best - 100u : 200u);
-	s2[1] = (uint16_t)(s_best + 100u <= 4095u ? s_best + 100u : 4095u);
 }
 
 /* The schedule is exhausted: flag the journal write (flush does it), clear
@@ -140,14 +176,7 @@ static void finish(void)
 /* Advance to the next candidate; 1 if the sweep went on, 0 if it ended. */
 static int advance(void)
 {
-	s_retries = 0;
-	if (++s_idx >= SCHEDULE_N) {
-		return 0;
-	}
-	if (s_idx == STAGE1_N) {
-		freeze_stage2();
-	}
-	return 1;
+	return ++s_idx < SCHEDULE_N;
 }
 
 /* The window closed: score it and move the sweep on. */
@@ -160,19 +189,18 @@ static void close_window(void)
 	s_rep_cand = cand;
 	s_rep_pending = 1;
 	if (moves < MIN_MOVES) {
-		/* INVALID: the same candidate is served again; three of
-		 * these in a row advance unscored, so a focal the user
-		 * never shoots cannot wedge the sweep.  EVERY window
-		 * close restarts the lens -- the retries included: the
-		 * 10 s blackout is the user's only progress signal, and
-		 * a silent retry reads as "learning finished early"
-		 * (measured: the oversized candidates 300/2200 stall the
-		 * body's focus traffic and the sweep looks dead). */
-		if (++s_retries >= MAX_RETRIES && !advance()) {
-			finish();
-		}
+		/* INVALID: the same candidate is served again -- FOREVER,
+		 * until it produces a scored window: the schedule may only
+		 * advance on evidence, so a focal the user never shoots
+		 * just waits (and the sweep can only end qualified).
+		 * EVERY window close restarts the lens -- the retries
+		 * included: the 10 s blackout is the user's only progress
+		 * signal, and a silent retry reads as "learning finished
+		 * early" (measured: the oversized candidates 300/2200
+		 * stall the body's focus traffic and the sweep looks
+		 * dead). */
 		s_flush_state = 1;
-		s_rep_status = s_retries == 0 ? 2u : 1u;
+		s_rep_status = 1u;
 		lens_cal_restart = 1;
 		return;
 	}
@@ -194,6 +222,12 @@ static void close_window(void)
 		/* strictly lower wins: ties keep the earlier candidate. */
 		s_best = cand;
 		s_best_score = (uint16_t)score;
+	}
+	if (s_scored < 255u) {
+		s_scored++;
+	}
+	if (s_scored >= MIN_SCORED) {
+		s_qual = 1;
 	}
 	/* s_idle is deliberately NOT reset here: a scored window is not
 	 * evidence of a deliberate sweep.  While a forgotten sweep is being
@@ -238,11 +272,14 @@ void lens_cal_boot(void)
 	{
 		uint16_t v;
 
-		/* a winner already journaled for this key: the resumed
-		 * sweep has nothing left to find, and its window-close
-		 * lens restarts would hijack ordinary shooting (measured:
-		 * the AFS black screen).  Retire it. */
-		if (s_key == 0 || cfg_cal_get(s_key, &v)) {
+		/* A stale (non-fresh) row with a journaled winner is a
+		 * forgotten sweep: its window-close lens restarts would
+		 * hijack ordinary shooting (measured: the AFS black
+		 * screen) -- retire it.  A FRESH row with a winner is the
+		 * f/32 gesture restarting over an old calibration: keep
+		 * it; its candidates shadow the winner in flight, and an
+		 * under-qualified finish leaves the old winner serving. */
+		if (s_key == 0 || (cfg_cal_get(s_key, &v) && !s_fresh)) {
 			cfg_clear(CFG_TYPE_CAL);
 			sweep = 0;
 			return;
@@ -250,17 +287,15 @@ void lens_cal_boot(void)
 	}
 	sweep = 1;
 	lens_cal_restart = 0;
-	if (s_idx >= STAGE1_N) {
-		/* the refinements are RAM-only; a boot that resumes the
-		 * sweep mid-stage-2 recomputes them from the best so far
-		 * -- without this the candidates served were 0, and a
-		 * finish journaled 0 as the winner (measured). */
-		freeze_stage2();
-	}
+	/* the scored count is session-local (see s_scored): a sweep
+	 * resumed from flash must re-earn its journal. */
+	s_scored = 0;
 	if (++s_idle > IDLE_BOOTS) {
-		/* left alone for too long: keep the best so far, if any
-		 * window ever scored, and stop. */
-		if (s_best_score != SCORE_CAP) {
+		/* left alone for too long: keep the best so far if the sweep
+		 * ever earned its journal (the qual bit persists across
+		 * boots -- 5+ scored rounds protect the partial best), and
+		 * stop. */
+		if (s_qual && s_best_score != SCORE_CAP) {
 			cfg_cal_put(s_key, s_best);
 		}
 		cfg_clear(CFG_TYPE_CAL);
@@ -275,22 +310,16 @@ void lens_cal_boot(void)
  * in flash before the body cuts the power. */
 void lens_cal_flush(void)
 {
-	if (s_flush_del) {
-		s_flush_del = 0;
-		/* entry armed this: a restarted sweep must not carry the
-		 * slot's old winner, or the next boot retires the sweep
-		 * before its first window (measured: a mid-sweep power
-		 * cut silently ended the learning). */
-		if (!cfg_cal_del(s_key)) {
-			s_jrnl_full = 1;
-		}
-	}
 	if (s_flush_state) {
 		s_flush_state = 0;
 		persist();
 	}
 	if (s_flush_fin) {
 		s_flush_fin = 0;
+		/* No qual gate here ON PURPOSE: the finish is only reachable
+		 * through 9 scored windows -- each window close reboots the
+		 * MCU, so the in-session count can never reach MIN_SCORED.
+		 * The qual bit gates only the IDLE retire above. */
 		if (s_best_score != SCORE_CAP) {
 			if (!cfg_cal_put(s_key, s_best)) {
 				s_jrnl_full = 1;
@@ -336,18 +365,13 @@ int lens_cal_entry(uint16_t av)
 	lens_hw_toggle = 0;
 	s_focal = lens_cfg_selected_focal_mm();
 	s_key = lens_cfg_selected_select_av();
-	/* a stale winner for this slot would have the boot path retire
-	 * the restarted sweep -- arm the deferred delete (flash work
-	 * belongs to flush, never this frame context). */
-	{
-		uint16_t old;
-
-		if (cfg_cal_get(s_key, &old)) {
-			s_flush_del = 1;
-		}
-	}
+	/* the fresh mark, not a journal delete: the in-flight candidates
+	 * shadow the slot's old winner anyway, and an under-qualified
+	 * finish now leaves the old winner serving (see flush). */
+	s_fresh = 1;
+	s_qual = 0;
+	s_scored = 0;
 	s_idx = 0;
-	s_retries = 0;
 	s_idle = 0;
 	s_best = stage1[0];
 	s_best_score = SCORE_CAP;       /* any scored window beats "none" */

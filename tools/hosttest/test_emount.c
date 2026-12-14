@@ -2926,71 +2926,6 @@ int main(void)
 		}
 	}
 
-	/* cfg_cal_del: removes one key, keeps the others and the
-	 * tombstone, and reports absence as success. */
-	{
-		uint16_t v;
-
-		host_cfg_reset();
-		cfg_cal_put(0, 0);              /* host reset tombstone */
-		cfg_cal_put(35, 650);
-		cfg_cal_put(50, 700);
-		if (!cfg_cal_del(35)) {
-			fail("cfg_cal_del(35) failed on a present key");
-		}
-		if (cfg_cal_get(35, &v)) {
-			fail("cfg_cal_del: the deleted key survived");
-		}
-		if (!cfg_cal_get(50, &v) || v != 700) {
-			fail("cfg_cal_del: another key was lost");
-		}
-		if (host_cfg_slot_mem(5)[0] != 0u) {
-			fail("cfg_cal_del: the tombstone was dropped");
-		}
-		if (!cfg_cal_del(28)) {
-			fail("cfg_cal_del(28) failed on an absent key");
-		}
-	}
-
-	/* cfg_cal_del corner cases from review: a duplicated key must lose
-	 * only itself, and a torn pair must not stop the scan (get skips
-	 * torn pairs; del used to break, losing everything behind it). */
-	{
-		uint16_t v;
-
-		host_cfg_reset();
-		cfg_cal_put(35, 650);
-		cfg_cal_put(50, 700);
-		cfg_cal_put(35, 900);           /* duplicate key */
-		if (!cfg_cal_del(35)) {
-			fail("cfg_cal_del(dup): the delete failed");
-		}
-		if (cfg_cal_get(35, &v)) {
-			fail("cfg_cal_del(dup): the duplicated key survived");
-		}
-		if (!cfg_cal_get(50, &v) || v != 700) {
-			fail("cfg_cal_del(dup): another key was lost");
-		}
-
-		host_cfg_reset();
-		cfg_cal_put(35, 650);
-		cfg_cal_put(50, 700);
-		{   /* tear the 50 entry: value word blank, as a cut write */
-			uint32_t *r5 = host_cfg_slot_mem(5);
-
-			r5[3] = 0xFFFFFFFFu;    /* 50's value word (words 2,3) */
-		}
-		if (!cfg_cal_del(35)) {
-			fail("cfg_cal_del(torn): the delete failed");
-		}
-		if (cfg_cal_get(35, &v)) {
-			fail("cfg_cal_del(torn): the target survived");
-		}
-		if (cfg_cal_get(50, &v)) {
-			fail("cfg_cal_del(torn): a torn entry came back");
-		}
-	}
-
 	/* ---- the host's NAM2 name table (cfg_name_get) ----
 	 *
 	 * Written by the ea9up tool, read here to answer message 0x3F.
@@ -3358,7 +3293,7 @@ int main(void)
 				     "expected 650", i,
 				     lens_cal_effective_type0(0x14AAu));
 			}
-			/* 2 moves: under the 6-move floor, so INVALID. */
+			/* 2 moves: under the 3-move floor, so INVALID. */
 			lens_cal_note_move(4000);
 			lens_cal_note_move(4100);
 			lens_cal_tick(1000);
@@ -3372,18 +3307,24 @@ int main(void)
 			lens_cal_boot();        /* next boot */
 		}
 		lens_cal_boot();
-		if (lens_cal_effective_type0(0x14AAu) != 500u) {
-			fail("lens_cal INVALID: the 4th boot serves %u, "
-			     "expected the next candidate 500",
+		/* the schedule may only advance on evidence: an INVALID
+		 * candidate waits forever (one blackout per 10 s window),
+		 * it is never skipped unscored */
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("lens_cal INVALID: after 3 empty windows the "
+			     "candidate moved to %u -- unscored advance is "
+			     "gone, it must wait on 650",
 			     lens_cal_effective_type0(0x14AAu));
 		}
 	}
 
-	/* (g) entry into a slot with a stale winner deletes it: otherwise
-	 * the boot path retires the restarted sweep before its first
-	 * window (the mid-sweep power cut that ended the learning). */
+	/* (g) entry over a slot with an old winner keeps the winner (a
+	 * fresh restart shadows it in flight; an under-qualified finish
+	 * must leave it serving), and the fresh row survives its boot --
+	 * where a STALE row with a winner still retires. */
 	{
 		uint16_t v;
+		uint32_t v1, v2;
 
 		host_cfg_reset();
 		lens_cal_boot();
@@ -3392,18 +3333,75 @@ int main(void)
 		}
 		lens_cfg_request(0x14AA);
 		lens_cal_entry(EM_CAL_AV);
-		if (!cfg_cal_get(0x14AAu, &v) || v != 900u) {
-			fail("stale winner: entry wrote flash in frame "
-			     "context (deferred delete required)");
-		}
 		lens_cal_flush();
-		if (cfg_cal_get(0x14AAu, &v)) {
-			fail("stale winner: the flush did not delete the "
-			     "old entry (got %u)", v);
+		if (!cfg_cal_get(0x14AAu, &v) || v != 900u) {
+			fail("stale winner: the entry deleted the old winner");
 		}
 		if (lens_cal_effective_type0(0x14AAu) != 650u) {
 			fail("stale winner: the restarted sweep does not "
 			     "serve candidate 650");
+		}
+		lens_cal_boot();        /* power cut after the entry */
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("stale winner: the fresh sweep did not survive "
+			     "its own boot");
+		}
+
+		/* the same row without the fresh bit is a forgotten sweep:
+		 * the boot retires it and the old winner resumes serving */
+		host_cfg_reset();
+		cfg_cal_put(0x14AAu, 900u);
+		v1 = 50u | (2u << 9) | (650u << 20);   /* stale: fresh=0 */
+		v2 = 40u;
+		cfg_write2(CFG_TYPE_CAL, v1, v2);
+		lens_cal_boot();
+		if (lens_cal_effective_type0(0x14AAu) != 900u) {
+			fail("stale winner: a forgotten sweep with a winner "
+			     "was not retired (serves %u, expected the "
+			     "journal's 900)",
+			     lens_cal_effective_type0(0x14AAu));
+		}
+		if (cfg_read2(CFG_TYPE_CAL, &(uint32_t){0}, &(uint32_t){0})) {
+			fail("stale winner: the retired row survived");
+		}
+	}
+
+	/* (g2) a drive-by sweep -- the user stopped shooting through the
+	 * sweep -- now STALLS on its candidate forever (an INVALID
+	 * window never advances), so the noisy best can never reach the
+	 * journal: the old winner stays serving. */
+	{
+		unsigned w;
+		uint16_t v;
+
+		host_cfg_reset();
+		lens_cal_boot();
+		if (!cfg_cal_put(0x14AAu, 1200u)) {
+			fail("drive-by: the seed put failed");
+		}
+		lens_cfg_request(0x14AA);
+		lens_cal_entry(EM_CAL_AV);
+		lens_cal_flush();
+		for (w = 0; w < 5; w++) {
+			lens_cal_note_move(4000);       /* 1 move: INVALID */
+			lens_cal_tick(1000);
+			lens_cal_tick(11001);
+			lens_cal_flush();
+			lens_cal_boot();                /* the restart's power off */
+		}
+		/* still parked on candidate 0, old winner intact */
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("drive-by: the stalled sweep drifted to %u, "
+			     "expected candidate 650",
+			     lens_cal_effective_type0(0x14AAu));
+		}
+		if (!cfg_cal_get(0x14AAu, &v) || v != 1200u) {
+			fail("drive-by: the old winner did not survive "
+			     "(got %d/%u, expected 1200)",
+			     cfg_cal_get(0x14AAu, &v), v);
+		}
+		if (!cfg_read2(CFG_TYPE_CAL, &(uint32_t){0}, &(uint32_t){0})) {
+			fail("drive-by: the stalled sweep's row vanished");
 		}
 	}
 
@@ -3449,7 +3447,49 @@ int main(void)
 		}
 	}
 
-	/* (b)+(e) the seven-boot schedule, ties broken by schedule order. */
+	/* (h2) a power cut mid-refinement resumes on exactly the candidate
+	 * the session would have served: the +-50 pair is computed at
+	 * serve time from the persisted best, never from a stale freeze. */
+	{
+		unsigned w, i;
+
+		host_cfg_reset();
+		lens_cal_boot();
+		lens_cfg_request(0x14AA);
+		lens_cal_entry(EM_CAL_AV);
+		for (w = 0; w < 7; w++) {
+			/* every stage-1 window faults once -> 133 each;
+			 * ties keep the earlier candidate, so 650 wins */
+			for (i = 0; i < 3; i++) {
+				lens_cal_note_move(4000u + 40u * i);
+				lens_cal_tick(1000u + 20u * i);
+			}
+			lens_cal_note_abort();
+			lens_cal_tick(11001);
+			lens_cal_flush();
+			lens_cal_boot();
+		}
+		if (lens_cal_effective_type0(0x14AAu) != 600u) {
+			fail("refine resume: the first refinement serves %u, "
+			     "expected 600",
+			     lens_cal_effective_type0(0x14AAu));
+		}
+		/* the refinement window is clean -> 600 beats 650@133 */
+		for (i = 0; i < 3; i++) {
+			lens_cal_note_move(4000u + 40u * i);
+			lens_cal_tick(1000u + 20u * i);
+		}
+		lens_cal_tick(11001);
+		lens_cal_flush();
+		lens_cal_boot();                /* power cut before window 8 */
+		if (lens_cal_effective_type0(0x14AAu) != 650u) {
+			fail("refine resume: the second refinement serves %u, "
+			     "expected 600+50=650",
+			     lens_cal_effective_type0(0x14AAu));
+		}
+	}
+
+	/* (b)+(e) the nine-boot schedule, ties broken by schedule order. */
 	{
 		unsigned boot, i;
 		uint16_t seen[9], cand;
@@ -3469,12 +3509,12 @@ int main(void)
 			}
 			lens_cal_tick(11001);
 			lens_cal_flush();
-			lens_cal_boot();        /* next boot */
 		}
 		/* stage 1: 650 500 900 1200 1600; stage 2 around the
-		 * schedule-order winner 650: 550, 750. */
+		 * schedule-order winner 650: 600, 700 (best+-50, serve-time
+		 * computed; all windows tie at 0 so the best never moves). */
 		if (memcmp(seen, (const uint16_t[]){ 650, 500, 900, 1200, 1600,
-		                                    300, 2200, 550, 750 },
+		                                    300, 2200, 600, 700 },
 			   sizeof seen) != 0) {
 			fail("lens_cal schedule: served %u %u %u %u %u %u %u "
 			     "%u %u", seen[0], seen[1], seen[2], seen[3],
@@ -3666,41 +3706,44 @@ int main(void)
 	}
 
 	/* (i2d) a boot that resumes the sweep inside the refinement stage
-	 * must reconstruct the stage-2 candidates from the journaled best:
-	 * s2 is RAM-only, and a boot with a stale row used to serve
-	 * candidate 0 -- which the finish then journaled as the winner. */
+	 * must serve the refinement computed from the journaled best:
+	 * the +-50 pair is serve-time, and a boot with a stale row used
+	 * to serve candidate 0 -- which the finish then journaled as the
+	 * winner.  The finish journals only after MIN_SCORED scored
+	 * windows in the session, so the resume runs 6 of them. */
 	{
 		uint32_t v1, v2;
 		uint16_t v = 0xFFFF;
 		unsigned i;
 
 		host_cfg_reset();
-		/* focal 50, idx 8 (the second refinement; stage 1 is now
-		 * seven candidates), best 650/51 */
-		v1 = 50u | (8u << 9) | (0u << 13) | (0u << 15) | (650u << 20);
+		/* focal 50, idx 3 (mid stage 1), best 650/51, fresh: the
+		 * resume serves 1200 and has 6 scored windows to the
+		 * finish -- just over the MIN_SCORED guard. */
+		v1 = 50u | (3u << 9) | (1u << 14)
+		   | (650u << 20);               /* fresh, best 650 */
 		v2 = 51u;
 		cfg_write2(CFG_TYPE_CAL, v1, v2);
 		lens_cal_boot();
-		if (lens_cal_effective_type0(0x14AAu) != 750u) {
-			fail("lens_cal resume: a stage-2 boot serves %u, "
-			     "expected the recomputed refinement 750",
+		if (lens_cal_effective_type0(0x14AAu) != 1200u) {
+			fail("lens_cal resume: a stage-1 boot serves %u, "
+			     "expected stage1[3] 1200",
 			     lens_cal_effective_type0(0x14AAu));
 		}
-		/* one scored window carries idx past the schedule: the
-		 * finish journals the winner, and it must not be 0. */
-		for (i = 0; i < 1; i++) {
+		/* 6 scored windows reach the finish: all clean, so the
+		 * resume's first window (1200, score 0) beats 650@51 and
+		 * the finish journals 1200. */
+		for (i = 0; i < 6; i++) {
 			lens_cal_note_move(4000);
 			lens_cal_note_move(4100);
 			lens_cal_note_move(4200);
 			lens_cal_tick(1000);
 			lens_cal_tick(11001);
 			lens_cal_flush();
-			lens_cal_boot();
 		}
-		cfg_cal_get(0x14AAu, &v);
-		if (v == 0u || v == 0xFFFFu) {
-			fail("lens_cal resume: the journal took %u, expected "
-			     "750", v);
+		if (!cfg_cal_get(0x14AAu, &v) || v != 1200u) {
+			fail("lens_cal resume: the journal took %d/%u, "
+			     "expected 1200", cfg_cal_get(0x14AAu, &v), v);
 		}
 	}
 

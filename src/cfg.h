@@ -87,11 +87,6 @@ void cfg_write2(uint32_t type, uint32_t v1, uint32_t v2);
 int  cfg_cal_put(uint16_t key, uint16_t value);
 int  cfg_cal_get(uint16_t key, uint16_t *value);
 
-/* Removes every entry of `key` from the journal (erase + rewrite of the
- * latest-wins set, tombstone preserved); 1 if the key was absent or the
- * rewrite verified, 0 on failure -- the caller must surface that. */
-int  cfg_cal_del(uint16_t key);
-
 /* The host's NAM2 name table (CFG_TYPE_NAME, rows 6..14): copies the name
  * recorded for the dial code `key` into `out` (NUL-terminated, at most
  * 63 chars + NUL; `out` needs 64 bytes) and returns 1; 0 = no name for
