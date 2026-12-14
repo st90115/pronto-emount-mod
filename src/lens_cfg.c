@@ -62,10 +62,10 @@ void lens_cfg_boot(void)
 
 	cfg_migrate_focal_keys();            /* NAM2/DFS2: focal keys -> dial codes */
 
-	/* Bit 8 is the seen latch: the dial was last seen at f/1.3 (displayed as such on this body; 0x10AA).  Bit 9 is
+	/* Bit 8 is the seen latch: the dial was last seen at f/1.3.  Bit 9 is
 	 * the macro latch.  Both are saved with the version because the
 	 * armed commit restarts the adapter (XDETECT up, body cuts power) --
-	 * a RAM-only latch would die there, and every shot at f/1.3 (displayed as such on this body; 0x10AA) would
+	 * a RAM-only latch would die there, and every shot at f/1.3 would
 	 * re-arm once more. */
 	g_macro   = 0;
 	if (cfg_read(CFG_TYPE_HW, &hw) && ((hw & 0xFFu) == 1u
@@ -90,11 +90,11 @@ void lens_cfg_request(uint16_t av)
 {
 	uint8_t i;
 
-	/* THE MACRO ENTRY, f/1.3 (displayed as such on this body; 0x10AA).  The boot's first shot at f/1.3 (displayed as such on this body; 0x10AA) enters
+	/* THE MACRO ENTRY, f/1.3.  The boot's first shot at f/1.3 enters
 	 * macro mode: the seen latch makes holding the dial arm once, not
 	 * once per frame; the armed commit sets the latch (lens_cfg_commit)
 	 * and the restart's cold boot reads it back.  Dialing away disarms,
-	 * and the next commit clears a set latch -- leaving f/1.3 (displayed as such on this body; 0x10AA) restores
+	 * and the next commit clears a set latch -- leaving f/1.3 restores
 	 * normal autofocus. */
 	if (av == EM_HW_SWITCH_AV) {
 		if (!g_hw_seen) {
@@ -106,7 +106,7 @@ void lens_cfg_request(uint16_t av)
 	g_hw_seen      = 0;
 	lens_hw_toggle = 0;                  /* dial away: never fire armed */
 	if (g_macro) {
-		/* Leaving f/1.3 (displayed as such on this body; 0x10AA) while latched must reach the clearing commit
+		/* Leaving f/1.3 while latched must reach the clearing commit
 		 * even when the dial returns to the slot it came from --
 		 * the same-slot early return below would swallow the
 		 * restart (and the commit) otherwise. */
@@ -133,7 +133,7 @@ void lens_cfg_commit(void)
 		cfg_write(CFG_TYPE_HW,
 			  (uint32_t)g_hw_version | 0x100u | 0x200u);
 		lens_hw_toggle = 0;
-	} else if (g_macro && !g_hw_seen) {  /* the dial left f/1.3 (displayed as such on this body; 0x10AA): restore AF */
+	} else if (g_macro && !g_hw_seen) {  /* the dial left f/1.3: restore AF */
 		g_macro = 0;
 		cfg_write(CFG_TYPE_HW, (uint32_t)g_hw_version);
 	}

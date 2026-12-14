@@ -185,7 +185,7 @@ static void cal_page(const struct lens_cal_report *r)
 }
 
 /* THE LENS RESTART, after the 0x0A that ends a capture that chose another
- * lens entry or armed the f/1.3 (displayed as such on this body; 0x10AA) hardware switch (emount.c).
+ * lens entry or armed the f/1.3 hardware switch (emount.c).
  * Save the new entry and version, then raise XDETECT so the body sees the
  * lens removed and attaches it again from cold, loading it -- expected, not
  * yet measured.  The flash writes stall the CPU for a few ms; nothing is

@@ -32,7 +32,7 @@
 #define CFG_TYPE_LENS   CFG_FOURCC('L', 'E', 'N', '2')
 
 /* The hardware version the user chose, 1 or 2 (lens_cfg.h).  Absent reads
- * as 2.  Bit 8 is the f/1.3 (displayed as such on this body; 0x10AA) seen latch, bit 9 the macro latch (lens_cfg.c);
+ * as 2.  Bit 8 is the f/1.3 seen latch, bit 9 the macro latch (lens_cfg.c);
  * a host-written row carries the version alone -- both latches clear. */
 #define CFG_TYPE_HW     CFG_FOURCC('H', 'W', 'V', '2')
 
