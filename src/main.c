@@ -1061,10 +1061,21 @@ static void powerdown_signal(void)
 	 * re-homed on every wake.
 	 *
 	 * The standby wait is kept, to be switched back on here. */
-	if (1) {
+	if (0) {
 		PORT->Group[0].OUTSET.reg = 1u << EM_PIN_XDETECT;
 		diag_tally_mark(DIAG_MARK_XDETECT, 0);
 		return;
+	}
+
+	/* The sleeper needs the line low (it returns at once if CS already
+	 * reads high, leaving the run-mode loop burning ~7 mA).  Wait for the
+	 * body to drop it, bounded: this body is not the a9 II, and its CS
+	 * idle level at power-off is unmeasured. */
+	{
+		unsigned t;
+		for (t = 0; t < 2000u && em_pin_level(EM_PIN_BODY_CS); t++) {
+			delay_ms(1);
+		}
 	}
 
 	/* Returns only if the body wakes us from standby. */
