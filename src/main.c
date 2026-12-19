@@ -677,6 +677,8 @@ static uint8_t home_still_for(struct home_still *st, uint32_t ms,
 #define HOME_SANE_COUNTS    40
 static uint8_t  g_home_tried;       /* home_from_cfg ran this boot */
 static uint8_t  g_macro_legged;     /* the macro entry drive ran this latch */
+static uint8_t  g_rst_tries;        /* motor_reset attempts this episode */
+#define RST_TRIES 3
 static uint8_t  g_macro_near;       /* homed: now drive to the near end */
 static uint8_t  g_enc_settled;
 static uint8_t  g_enc_win_open;
@@ -764,6 +766,7 @@ static uint16_t motor_reset(void)
 	int32_t  at_drive_end;
 	uint32_t t0, t_start, t_sample, drive_ms, settle_ms;
 	uint8_t  reason = RST_END_TIMEOUT, back = 0, flat = 0, boosted = 0;
+	uint8_t  wrong = 0;
 	uint8_t  hw1 = (lens_cfg_hw_version() == 1);
 	int32_t  lowest;
 	unsigned i = 0;
@@ -842,9 +845,19 @@ static uint16_t motor_reset(void)
 			int32_t pos = abs_encoder_track();
 
 			t_sample = now;
+			/* Two consecutive samples: a stall spike can put one
+			 * reading RST_WRONG_COUNTS up without any motion
+			 * (field report: the reset aborted at 38 ms having
+			 * moved 2 counts, and the macro park landed mid
+			 * travel).  A real wrong-way drive exceeds the
+			 * threshold on every sample. */
 			if (pos >= start + RST_WRONG_COUNTS) {
-				reason = RST_END_REVERSED;
-				break;
+				if (++wrong >= 2) {
+					reason = RST_END_REVERSED;
+					break;
+				}
+			} else {
+				wrong = 0;
 			}
 			if (pos <= start - RST_BACK_COUNTS) {
 				back = 1;
@@ -903,7 +916,11 @@ static uint16_t motor_reset(void)
 		settle_ms = 0;
 		raw_end   = (uint16_t)((raw_start + (lowest - start))
 		                       & (ENC_COUNTS - 1));
-		if (!g_rst_cut) {
+		/* As with HOME below: only a reset that found the stop may
+		 * claim position 0.  Ending elsewhere without homing lets
+		 * the main loop retry the reset. */
+		if (!g_rst_cut && (reason == RST_END_STOP
+		                   || reason == RST_END_STILL)) {
 			/* The lowest reading is now track position 0. */
 			abs_encoder_track_set(abs_encoder_track() - lowest);
 			g_homed = 1;
@@ -921,7 +938,8 @@ static uint16_t motor_reset(void)
 		settle_ms = millis() - t0;
 		raw_end  = abs_encoder_raw();
 
-		if (!g_rst_cut) {
+		if (!g_rst_cut && (reason == RST_END_STOP
+		                   || reason == RST_END_STILL)) {
 			/* The stop is now track position 0. */
 			abs_encoder_track_set(0);
 			g_homed = 1;
@@ -930,8 +948,10 @@ static uint16_t motor_reset(void)
 
 	/* Only a reset that ended on the stop is stored: one that timed out
 	 * or went the wrong way found no stop, and a stored HOME is not
-	 * looked for again. */
-	if (!g_rst_cut && !STOCK.dry
+	 * looked for again.  A manual-mode reset never stores: its stop
+	 * seeks have landed on false stops (2026-12-19), and a stored HOME
+	 * is the optical-infinity calibration the whole system leans on. */
+	if (!g_rst_cut && !STOCK.dry && !lens_cfg_macro()
 	    && (reason == RST_END_STOP || reason == RST_END_STILL)) {
 		cfg_write(CFG_TYPE_HOME, raw_end);
 		diag_tally_mark(DIAG_MARK_HOME, 3);
@@ -2584,42 +2604,55 @@ int main(void)
 		if (!g_homed) {
 			enc_settle_poll();
 			if (g_enc_settled && !g_home_tried) {
+				/* Manual modes home the same way: the encoder
+				 * is absolute, so the stored HOME -- the
+				 * calibrated optical infinity -- holds
+				 * across the restart.  Seeking the stop
+				 * instead landed on false stops (a stall
+				 * reads flat; a spike reads reversed) and
+				 * parked mid travel at the 10 m mark. */
+				home_from_cfg();
+				g_home_tried = 1;
 				if (lens_cfg_macro()) {
-					/* Manual-mode entry: the stored HOME
-					 * would trust wherever the mechanism
-					 * sat through the restart -- drive
-					 * the stop; the near mode continues
-					 * to the near end below (infinity
-					 * mode stops right here). */
-					g_home_tried   = 1;
 					g_macro_legged = 1;
+					g_rst_tries    = 0;
 					if (lens_cfg_mode() == 1) {
 						g_macro_near = 1;
 					}
-				} else {
-					home_from_cfg();
 				}
 			}
 		}
 		/* MANUAL-MODE ENTRY, running system: the latch can be set by
-		 * a commit that never power-cycles the adapter, and then the
-		 * boot path below never runs -- drive the stop from here,
-		 * once per latch episode. */
+		 * a commit that never power-cycles the adapter.  The mechanism
+		 * is already homed and the encoder absolute, so no reset --
+		 * just drive to the mode's working point.  Near mode rides
+		 * the g_macro_near block below; infinity parks at position
+		 * 0, the calibrated optical infinity. */
 		if (lens_cfg_macro() && !g_macro_legged && g_homed && step == 1) {
-			g_macro_legged  = 1;
+			g_macro_legged = 1;
 			if (lens_cfg_mode() == 1) {
-				g_macro_near    = 1;
+				g_macro_near = 1;
+			} else {
+				focus_run(0, focus_counts_to_em06(0), &STOCK);
 			}
-			g_homed         = 0;
-			g_home_tried    = 1;
-			em_reset_wanted = 1;
 		}
 		if (!lens_cfg_macro()) {
 			g_macro_legged = 0;
 			g_macro_near   = 0;
 		}
 		if (!g_aborted && !g_homed && g_home_tried && em_reset_wanted) {
-			motor_reset();
+			/* A reset that found no stop no longer claims home;
+			 * retry, but give up after RST_TRIES so a wedged
+			 * mechanism cannot spin the motor forever.  Giving
+			 * up parks where the last attempt ended -- no HOME
+			 * is stored, and the macro park is wrong until the
+			 * next episode. */
+			if (g_rst_tries < RST_TRIES) {
+				g_rst_tries++;
+				motor_reset();
+			} else {
+				g_homed = 1;
+			}
 		}
 		if (g_macro_near && g_homed) {
 			/* Homed at the infinity stop (position 0): the macro
