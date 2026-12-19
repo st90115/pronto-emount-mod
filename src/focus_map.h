@@ -33,8 +33,9 @@
 #define FOCUS_TRAVEL_COUNTS   5952
 
 /* Macro near-mode stops this short of the close stop: driving the
- * mechanical end stalls the motor (~2% of travel). */
-#define MACRO_NEAR_MARGIN     128
+ * mechanical end stalls the motor.  128 (~2%) was still inside the
+ * mechanical end (2026-12-19 field report); 512 clears it. */
+#define MACRO_NEAR_MARGIN     512
 
 /* The travel this adapter advertises in message 0x06. */
 #define FOCUS_EM06_LO         4144
