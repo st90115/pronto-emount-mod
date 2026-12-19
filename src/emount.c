@@ -2163,8 +2163,16 @@ static void status06_focus(void)
 	{
 		if (m) {
 			uint16_t pa;
+			int32_t  left, d;
 			g_pos_rest_held = 0;
-			pa = g_pos_now;
+			/* POS_A = now + forecast, as 2.4 did: the body reads
+			 * A's lead over B as the move's progress; with A==B
+			 * it sees no progress and stalls the shutter until
+			 * the move ends (field report: freeze on shutter
+			 * while the motor ran, self-recovering). */
+			left = (int32_t)g_pos_target - g_pos_now;
+			d    = forecast06(left, m);
+			pa = clamp_travel((int32_t)g_pos_now + d);
 			put16(em_msg_06, EM06_POS_A, pa);
 			g_posA_sent  = pa;
 			g_posA_valid = 1;
