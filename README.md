@@ -4,6 +4,8 @@ Windows GUI that patches the **Fotodiox PRONTO (LM-SNE-PRN-MKII, Leica M → Son
 
 Fotodiox PRONTO（LM-SNE-PRN-MKII）V1.03 韌體編輯器：匯入原廠 BIN，修改轉接環回報給機身的鏡頭資料與對焦行為，另存新檔。
 
+Made with [Claude](https://claude.ai) (Anthropic). 韌體分析、補丁程式與 GUI 由 st90115 與 Claude 合作完成，st90115 在 A6300、A7 IV 上實機測試。
+
 > **不含原廠韌體。** 請自備 `Fotodiox_LM-SONYE_MkII_V103.bin`。修改韌體有讓轉接環無法使用的風險，使用後果自負。本專案與 Fotodiox、Sony 無關。
 
 ## 功能
