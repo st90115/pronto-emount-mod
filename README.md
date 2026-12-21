@@ -45,11 +45,16 @@ python pronto_gui.py
 
 韌體是 STM32F4 映像（基底 0x08020000，檔案 = 16 bytes 檔頭 + 映像）。`pronto_core.py` 用 keystone 組譯 Thumb 補丁，原廠位址以 `b.w` 跳到附加在 0x08023714 之後的程式，並寫入保存 GUI 設定的 PRNT 標頭；匯入時把掛鉤還原成原廠再重建，所以任何版本產生的檔案都能重新編輯。`pronto_gui.py` 是 tkinter 視窗。
 
+## 機身通訊協定分析
+
+在 PRONTO 與 A6300、A7 IV 上觀察到的機身通訊協定行為（關機與開機的線路序列、簡短握手、轉接環身分、宣告與對焦記錄的關係等），以 [weiziqian/E-mount-protocol-RE](https://github.com/weiziqian/E-mount-protocol-RE) 為基礎整理在 [PROTOCOL_NOTES.md](PROTOCOL_NOTES.md)。
+
 ## 參考
 
 E 接環協定與 Techart EA9 的實作：
 
 - [unclemate/E-mount-impl-on-Techart-EA9](https://github.com/unclemate/E-mount-impl-on-Techart-EA9)
 - [weiziqian/E-mount-impl-on-Techart-EA9](https://github.com/weiziqian/E-mount-impl-on-Techart-EA9)
+- [weiziqian/E-mount-protocol-RE](https://github.com/weiziqian/E-mount-protocol-RE)
 
-這兩個專案的程式碼沒有包含在這裡。
+這些專案的程式碼沒有包含在這裡。
