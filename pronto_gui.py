@@ -14,7 +14,7 @@ class App(tk.Tk):
         super().__init__(); s.title('PRONTO V1.03 韌體編輯器'); s.resizable(False,False)
         s.raw=None; s.p=None; s.orig={}
         s.ev=tk.IntVar(value=0)          # 0 = 1/3 檔, 1 = 1/2 檔
-        s.stop=tk.BooleanVar(value=True); s.pins=tk.BooleanVar(value=True); s.optfile=tk.BooleanVar(value=False); s.drivescan=tk.BooleanVar(value=False); s.dsspeed=tk.BooleanVar(value=True); s.dsabsorb=tk.BooleanVar(value=True); s.scanpwm=tk.StringVar(value='2500')
+        s.stop=tk.BooleanVar(value=True); s.optfile=tk.BooleanVar(value=False); s.drivescan=tk.BooleanVar(value=False); s.dsspeed=tk.BooleanVar(value=True); s.dsabsorb=tk.BooleanVar(value=True); s.scanpwm=tk.StringVar(value='2500')
         s.unit=tk.BooleanVar(value=False); s.pid=tk.BooleanVar(value=False)
         s.kick=tk.StringVar(); s.creep=tk.StringVar(); s.tol=tk.StringVar(); s.fnauto=tk.BooleanVar(value=True); s.fnsnap=tk.BooleanVar(value=True); s.fnmode=tk.IntVar(value=2); s.caps=tk.StringVar(); s.rechist=tk.BooleanVar(value=True); s.posfix=tk.BooleanVar(value=True); s.start=tk.StringVar(value='8'); s.fnmin=tk.StringVar()
         top=ttk.Frame(s,padding=6); top.grid(row=0,column=0,columnspan=2,sticky='w')
@@ -23,10 +23,9 @@ class App(tk.Tk):
         ttk.Label(top,text='光圈類欄位刻度（全部共用）:').grid(row=0,column=2,padx=(20,3))
         ttk.Radiobutton(top,text='1/3 檔',variable=s.ev,value=0).grid(row=0,column=3)
         ttk.Radiobutton(top,text='1/2 檔',variable=s.ev,value=1).grid(row=0,column=4)
-        ttk.Checkbutton(top,text='關機 STOP + 關 ADC',variable=s.stop).grid(row=0,column=5,padx=(15,3))
-        ttk.Checkbutton(top,text='睡眠時放開腳位（需 STOP）',variable=s.pins).grid(row=0,column=6,padx=(3,15))
-        ttk.Button(top,text='另存新檔…',command=s.save).grid(row=0,column=7,padx=3)
-        tb=ttk.Frame(top); tb.grid(row=1,column=0,columnspan=8,sticky='w',pady=(4,0))
+        ttk.Checkbutton(top,text='省電睡眠（相機關機或沒回應時 STOP）',variable=s.stop).grid(row=0,column=5,padx=(15,15))
+        ttk.Button(top,text='另存新檔…',command=s.save).grid(row=0,column=6,padx=3)
+        tb=ttk.Frame(top); tb.grid(row=1,column=0,columnspan=7,sticky='w',pady=(4,0))
         ttk.Button(tb,text='儲存設定…',command=s.save_settings).pack(side='left',padx=3)
         ttk.Button(tb,text='讀取設定…',command=s.load_settings).pack(side='left',padx=3)
         ttk.Button(tb,text='關閉',command=s.destroy).pack(side='left',padx=3)
@@ -102,7 +101,7 @@ class App(tk.Tk):
         ttk.Label(nf,text=note2.replace(' ','\u00a0'),wraplength=600,justify='left').pack(anchor='w')
     # ---- helpers ----
     def fill(s,p):
-        ev=p['ev']; s.ev.set(0 if ev==0.3 else 1); s.stop.set(p['stop']); s.pins.set(True if p['ver']<14 else p['stoppins'])
+        ev=p['ev']; s.ev.set(0 if ev==0.3 else 1); s.stop.set(p['stop'])
         s.unit.set(p['unit']); s.pid.set(p['pid']); s.rechist.set(True if p['ver']<8 else p['rechist']); s.posfix.set(True if p['ver']<10 else p['posfix']); s.caps.set(','.join('%02X'%i for i in p['caps'])); s.kick.set(str(p['kick'])); s.tol.set(str(p['tol'])); s.creep.set(str(p['creep']))
         s.orig={}
         for i in range(10):
@@ -144,7 +143,7 @@ class App(tk.Tk):
         """read all fields -> params; blank = keep original; raise ValueError on bad input"""
         if s.p is None: raise ValueError('請先匯入 BIN')
         p={k:(list(v) if isinstance(v,list) else v) for k,v in s.p.items()}
-        ev=0.3 if s.ev.get()==0 else 0.5; p['ev']=ev; p['stop']=s.stop.get(); p['stoppins']=s.pins.get(); p['optfile']=s.optfile.get(); p['drivescan']=s.drivescan.get(); p['dsspeed']=s.dsspeed.get(); p['dsabsorb']=s.dsabsorb.get(); p['unit']=s.unit.get(); p['pid']=s.pid.get(); p['rechist']=s.rechist.get(); p['posfix']=s.posfix.get();
+        ev=0.3 if s.ev.get()==0 else 0.5; p['ev']=ev; p['stop']=s.stop.get(); p['stoppins']=p['stop']; p['bootsleep']=p['stop']; p['optfile']=s.optfile.get(); p['drivescan']=s.drivescan.get(); p['dsspeed']=s.dsspeed.get(); p['dsabsorb']=s.dsabsorb.get(); p['unit']=s.unit.get(); p['pid']=s.pid.get(); p['rechist']=s.rechist.get(); p['posfix']=s.posfix.get();
         try: p['caps']=sorted(set(int(x,16) for x in s.caps.get().replace(' ','').split(',') if x))
         except Exception: raise ValueError('宣告的訊息 ID 必須是 hex，用逗號分隔（例如 01,02,05）')
         def num(txt,lo,hi,what,base=10):
@@ -216,7 +215,7 @@ class App(tk.Tk):
             messagebox.showwarning('欄位不合規定，未儲存設定',str(e)); return
         fn=filedialog.asksaveasfilename(title='儲存設定',defaultextension='.json',filetypes=[('設定檔','*.json')])
         if not fn: return
-        d={k:v for k,v in p.items() if k not in s.SKIP_KEYS}; d['ver']=16; d['_tool']='PRONTO V1.03 editor settings'
+        d={k:v for k,v in p.items() if k not in s.SKIP_KEYS}; d['ver']=17; d['_tool']='PRONTO V1.03 editor settings'
         with open(fn,'w',encoding='utf-8') as f: json.dump(d,f,ensure_ascii=False,indent=1)
         messagebox.showinfo('完成','已儲存設定：%s'%os.path.basename(fn))
     def load_settings(s):
@@ -227,7 +226,7 @@ class App(tk.Tk):
         try:
             with open(fn,encoding='utf-8') as f: d=json.load(f)
             if d.get('_tool')!='PRONTO V1.03 editor settings': raise ValueError('不是本工具的設定檔')
-            p=dict(s.p); p.update({k:v for k,v in d.items() if k in p and k not in s.SKIP_KEYS}); p['ver']=16
+            p=dict(s.p); p.update({k:v for k,v in d.items() if k in p and k not in s.SKIP_KEYS}); p['ver']=17
             c.validate(dict(p))
         except Exception as e:
             messagebox.showerror('讀取失敗',str(e)); return

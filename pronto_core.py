@@ -7,9 +7,14 @@ REC=0x08023232                      # 10 records x4: focal mm, max code, min cod
 NAME_AT=[0x0802343C,0x08023450,0x08023464,0x08023478,0x080233EC,0x080233D8,0x08023400,0x08023414,0x080233C4,0x08023428]
 HOOKS={0x0802142E:'00eb8100',0x08020D64:'b0f5b05f',0x0802143E:'1820',0x08021CE8:'00f0cefc',
  0x08020A10:'2821',0x08020A42:'2821',0x08020ACA:'2821',0x08020A6E:'41f2d071',0x080213C8:'41f2d070',
- 0x08021226:'0a21',0x080219F0:'0246501a',0x08020AF4:'032c',0x08021444:'5020',0x08020D24:'414a921d',0x08021ED8:'08201649',0x080209CE:'1d2870d1',0x08022652:'0446002c',0x08021742:'5220',0x08021766:'2a20',0x080234D5:'ff9f7d5f80070840',0x080209B2:'9df80410',0x08021B82:'9df80100',0x080209C6:'9df80400',0x08020D16:'14232c22',0x08020A18:'8989081a',0x08020A4A:'89890844',0x08020A6A:'bdf81800',0x08021230:'01494881',0x08020C7A:'0420',0x08020C80:'0220',0x08020C26:'0420',0x08020C2C:'0220',0x08020B64:'f8b5b148',0x08022258:'38b50446',0x08021B96:'5f488078',0x08021C16:'40484278'}
+ 0x08021226:'0a21',0x080219F0:'0246501a',0x08020AF4:'032c',0x08021444:'5020',0x08020D24:'414a921d',0x08021ED8:'08201649',0x080209CE:'1d2870d1',0x08022652:'0446002c',0x08021742:'5220',0x08021766:'2a20',0x080234D5:'ff9f7d5f80070840',0x080209B2:'9df80410',0x08021B82:'9df80100',0x080209C6:'9df80400',0x08020D16:'14232c22',0x08020A18:'8989081a',0x08020A4A:'89890844',0x08020A6A:'bdf81800',0x08021230:'01494881',0x08020C7A:'0420',0x08020C80:'0220',0x08020C26:'0420',0x08020C2C:'0220',0x08020B64:'f8b5b148',0x08022258:'38b50446',0x08021B96:'5f488078',0x08021C16:'40484278',0x08021AAA:'93480068',0x08021CAA:'00201149',0x08022EBC:'fef7e8fd',0x0802276C:'10b50121'}
 EXT_AT=APP_END+128          # version>=2: 8 bytes  kick u16, creep u16, 4 reserved
 SIG=b'PRNT'
+BOOT_SLEEP_VAR=0x20001500        # +0/+4 timer A flag/start, +8 own 10 us tick (TIM2 interrupt; the stock zeroes 0x2000044C),
+                                 # +12/+16 timer B flag/start.  A: PB8 low and no frame.  B: the same and PA10 (body TXD) low.
+SLEEP_10S=1000000                # 10 us ticks
+SLEEP_60S=6000000
+RXFLAG=0x200006A0                # receive state (2 = frame received)
 REMOVED_FLAGS=('drive','noend','dbg','vtravel','noretract')
 DEF05A=[0,0,0,0,0,0]; DEF05B=[0x26,0xe1,0xf6,0xf6,0xf6,0xf5]
 DEF28A=[0,0,0,0,0,0]; DEF28B=[0xd1,0xd0,0xd5,0xe8,0xe9,0xef]
@@ -64,7 +69,7 @@ def parse(raw):
     ours=img[0x3714:0x3718]==SIG if len(img)>0x3718 else False
     if not ours and not stock_check(img): raise ValueError('不是原廠 V1.03 也不是本工具輸出的檔案（關鍵位址不符）')
     if len(img)==STOCK_LEN-16 and not stock_check(img): raise ValueError('不是原廠 V1.03')
-    p=dict(noretract=False,vtravel=False,dbg=False,posfix=False,rechist=False,margin=0,caps=caps_decode(img[0x34D5:0x34DD]),noend=False,drive=False,fnstep=False,fnsnap=False,ver=0,fnmin=img[0x1444],fnauto=False,tol=img[0x0AF4],unit=False,pid=False,kick=1040,creep=650,ev=0.3,stop=False,stoppins=True,optfile=False,xpd=None,drivescan=False,dsspeed=True,dsabsorb=True,scanpwm=2500,fnmax=img[0x143E],s05A=[list(DEF05A) for _ in range(10)],s05B=[list(DEF05B) for _ in range(10)],s28A=[list(DEF28A) for _ in range(10)],s28B=[list(DEF28B) for _ in range(10)],sel=[float(x) for x in STOCK_SEL_F])
+    p=dict(noretract=False,vtravel=False,dbg=False,posfix=False,rechist=False,margin=0,caps=caps_decode(img[0x34D5:0x34DD]),noend=False,drive=False,fnstep=False,fnsnap=False,ver=0,fnmin=img[0x1444],fnauto=False,tol=img[0x0AF4],unit=False,pid=False,kick=1040,creep=650,ev=0.3,stop=False,stoppins=True,optfile=False,xpd=None,drivescan=False,dsspeed=True,dsabsorb=True,scanpwm=2500,bootsleep=False,fnmax=img[0x143E],s05A=[list(DEF05A) for _ in range(10)],s05B=[list(DEF05B) for _ in range(10)],s28A=[list(DEF28A) for _ in range(10)],s28B=[list(DEF28B) for _ in range(10)],sel=[float(x) for x in STOCK_SEL_F])
     # stock slot values: 0x05 slot B = 26 00.. (0x28 had 27); tool files carry explicit data
     p['focal']=[img[REC-BASE+4*i] for i in range(10)]
     p['maxap']=[img[REC-BASE+4*i+1] for i in range(10)]
@@ -73,7 +78,7 @@ def parse(raw):
     p['name']=[bytes(img[a-BASE:a-BASE+20]).split(b'\0')[0].decode('latin1') for a in NAME_AT]
     if ours:
         h=img[0x3714-0x0:0x3714+128]; p['ver']=h[4]
-        p['ev']=0.5 if h[5]==1 else 0.3; p['stop']=bool(h[6]&1); p['stoppins']=bool(h[6]&2)
+        p['ev']=0.5 if h[5]==1 else 0.3; p['stop']=bool(h[6]&1); p['stoppins']=bool(h[6]&2); p['bootsleep']=bool(h[6]&4) if h[4]>=17 else False
         if h[4]>=2:
             p['unit']=bool(h[7]&1); p['pid']=bool(h[7]&2)
             ex=img[0x3714+128:0x3714+136]; p['kick'],p['creep']=struct.unpack('<HH',ex[:4])
@@ -132,6 +137,7 @@ def validate(p):
             v=p[key][i]; need(len(v)==6 and all(isinstance(x,int) and 0<=x<=255 for x in v),'索引%d %s 需要 6 個 00–FF 的 byte'%(i,nm))
     need(set(p['caps'])<=set(STOCK_CAPS),'宣告的訊息 ID 只能是原廠已有的子集合（不能新增沒有實作的）：'+','.join('%02X'%i for i in sorted(set(p['caps'])-set(STOCK_CAPS))))
     need(1 in p['caps'],'訊息 0x01 一定要宣告')
+    need(not p.get('bootsleep') or p['stop'],'「相機沒有回應時也睡」需要同時勾選「關機 STOP + 關 ADC」')
     for i in range(10):
         need(10.0<=p['xpd'][i]<=273.0,'索引%d 出瞳距離必須在 10–273 mm'%i)
     if p['drivescan']:
@@ -233,7 +239,7 @@ def build(raw,p):
     ents=table_entries(p)
     tbl=b''.join(struct.pack('<HHBB',lo,hi,i,0) for lo,hi,i in ents)
     tbl+=struct.pack('<HHBB',1,0,0,0)*(16-len(ents))
-    hdr=SIG+bytes([16,1 if p['ev']==0.5 else 0,(1 if p['stop'] else 0)|(2 if p['stop'] and p.get('stoppins',True) else 0),(1 if p['unit'] else 0)|(2 if p['pid'] else 0)])+bytes(6)+bytes(5)+b'\0'+bytes(10)+b'\0\0'+tbl
+    hdr=SIG+bytes([17,1 if p['ev']==0.5 else 0,(1 if p['stop'] else 0)|(2 if p['stop'] and p.get('stoppins',True) else 0)|(4 if p['stop'] and p.get('bootsleep') else 0),(1 if p['unit'] else 0)|(2 if p['pid'] else 0)])+bytes(6)+bytes(5)+b'\0'+bytes(10)+b'\0\0'+tbl
     assert len(hdr)==128
     hdr+=struct.pack('<HHBBBB',p['kick'],p['creep'],1 if p['fnauto'] else 0,(1 if p['fnsnap'] else 0)|(2 if p['fnstep'] else 0),1 if p['drive'] else 0,1 if p['noend'] else 0)+struct.pack('<10H',*[int(round(f*100)) for f in sel_values(p)])+struct.pack('<10H',*[int(round(av_of(f))) for f in sel_values(p)])+struct.pack('<hBB',p['margin'],(1 if p['rechist'] else 0)|(2 if p['posfix'] else 0),(1 if p['dbg'] else 0)|(2 if p['vtravel'] else 0)|(4 if p['noretract'] else 0))
     hdr+=b''.join(bytes(p['s05A'][i])+bytes(p['s05B'][i])+bytes(p['s28A'][i])+bytes(p['s28B'][i]) for i in range(10))
@@ -256,6 +262,8 @@ def build(raw,p):
     for k,dest in enumerate((0x200001D4,0x20000268)):
         s+=ld('r12',dest)
         for i in range(12): s+="ldrb r3,[r2,#%d]\nstrb r3,[r12,#%d]\n"%(12*k+i,i)
+    if p['stop'] and p.get('bootsleep'):
+        s+=ld('r2',BOOT_SLEEP_VAR)+"movs r3,#0\nstr r3,[r2]\nstr r3,[r2,#12]\n"
     s+="b.w 0x08021432\n"
     a_p2=place(asm(s,cur))
     img[off(0x0802142E):off(0x0802142E)+4]=asm("b.w 0x%08x"%a_p2,0x0802142E)
@@ -411,28 +419,88 @@ def build(raw,p):
     if p['stop']:
         a_st=place(asm(STOP_ASM(ld,p.get('stoppins',True)),cur))
         img[off(0x08021CE8):off(0x08021CE8)+4]=asm("bl 0x%08x"%a_st,0x08021CE8)
+        # (17) camera silent: sleep without message 0x16.  The stock firmware sleeps only after 0x16, so it runs at full
+        #      speed when it is mounted on a switched-off body or the battery is inserted (state 0 waits for PB8), when a
+        #      handshake stops half way, or when the body goes off without 0x16.  Lines (E-mount-protocol-RE pin table):
+        #      PB8 = BODY_CS_LENS, high only while a body frame is sent, low otherwise; PA10 = the body's TXD, idle high
+        #      while the body's UART is on, driven low by the body at the end of its power-off sequence.
+        #      Timer A runs while PB8 is low and no frame arrives; timer B runs while that holds and PA10 is low too.
+        #        state 0 (nothing from the body since power-up or wake): A >= 10 s.  Sleeping is harmless here: the
+        #          body's first CS-high (PB8) wakes the STOP loop, exactly where the stock firmware would have gone on.
+        #        handshake states (1-4 and others): B >= 10 s, or A >= 60 s (a live body never pauses that long here).
+        #        state 5 (running): B >= 60 s only; a pause with the body's UART still on (PA10 high) never sleeps.
+        #        states 8 and 0x0A (the 0x16 shutdown path): never; the stock code there has its own way to STOP.
+        #      Before STOP the motor is stopped and its motion state cleared; PB8 high wakes it and state 0 handshakes.
+        if p.get('bootsleep'):
+            V=BOOT_SLEEP_VAR
+            clr=(("movs r0,#0\nbl 0x%08x\n"%a_cancel) if a_cancel else "")+("bl 0x0802212C\nmovs r0,#0\n"+ld('r1',0x20000452)+"strb r0,[r1]\n"+ld('r1',0x200006C4)+"strb r0,[r1]\n"+ld('r1',0x2000021E)+"strb r0,[r1]\n"+ld('r1',0x200006D4)+"strh r0,[r1]\n")
+            wd=("push {r4,lr}\n"+ld('r4',V)+ld('r0',0x20000451)+"ldrb r3,[r0]\ncmp r3,#8\nbeq reset\ncmp r3,#0x0a\nbeq reset\n"
+                +ld('r0',0x42408220)+"ldr r0,[r0]\ncmp r0,#0\nbne reset\n"+ld('r0',RXFLAG)+"ldrb r0,[r0]\ncmp r0,#0\nbne reset\n"
+                "ldr r1,[r4,#8]\n"
+                "ldr r2,[r4]\ncmp r2,#0\nbne arun\nmovs r2,#1\nstr r2,[r4]\nstr r1,[r4,#4]\n"
+                "arun:\n"+ld('r0',0x42400228)+"ldr r0,[r0]\ncmp r0,#0\nbne breset\n"
+                "ldr r2,[r4,#12]\ncmp r2,#0\nbne brun\nmovs r2,#1\nstr r2,[r4,#12]\nstr r1,[r4,#16]\nb brun\n"
+                "breset:\nmovs r2,#0\nstr r2,[r4,#12]\n"
+                "brun:\nldr r2,[r4,#4]\nsubs r2,r1,r2\nmov.w r12,#0\nldr r0,[r4,#12]\ncmp r0,#0\nbeq nob\nldr r0,[r4,#16]\nsub r12,r1,r0\n"
+                "nob:\ncmp r3,#0\nbne n0\n"+ld('r0',SLEEP_10S)+"cmp r2,r0\nbhs slp\nb done\n"
+                "n0:\ncmp r3,#5\nbne nh\n"+ld('r0',SLEEP_60S)+"cmp r12,r0\nbhs slp\nb done\n"
+                "nh:\n"+ld('r0',SLEEP_10S)+"cmp r12,r0\nbhs slp\n"+ld('r0',SLEEP_60S)+"cmp r2,r0\nbhs slp\nb done\n"
+                "slp:\n"+clr+"bl 0x%08x\n"%a_st+
+                "reset:\nmovs r2,#0\nstr r2,[r4]\nstr r2,[r4,#12]\n"
+                "done:\npop {r4,lr}\nb.w 0x08021A90\n")
+            a_wd=place(asm(wd,cur))
+            img[off(0x08022EBC):off(0x08022EBC)+4]=asm("bl 0x%08x"%a_wd,0x08022EBC)
+            tk=ld('r1',V)+"ldr r0,[r1,#8]\nadds r0,#1\nstr r0,[r1,#8]\npush {r4,lr}\nmovs r1,#1\nb.w 0x08022770\n"
+            a_tk=place(asm(tk,cur))
+            img[off(0x0802276C):off(0x0802276C)+4]=asm("b.w 0x%08x"%a_tk,0x0802276C)
     end=cur
     res=bytearray(img[:APP_END-BASE])+b'\0'*(end-APP_END)
     for a,b in out: res[off(a):off(a)+len(b)]=b
     return HDRTXT+bytes(res)
 
 
-PIN_KEEP=[(0x40020000,0x00300000,48),(0x40020400,0x00030000,56),(0x40020800,0,64)]   # GPIOA keep PA10, GPIOB keep PB8
+# Pins while asleep (STOP, "release pins" option).  Per port: pins kept as they are (wake inputs PA10, PB8 with their
+# pull-ups), control outputs held at their idle level (no floating inputs on the motor driver or other chips), every
+# other pin analog with no pull.  Saved MODER/PUPDR/ODR are restored first thing after wake.
+#   PA1  output 0, PA7  output 1 (their levels while running; the stock init sets PA7 with GPIO_SetBits)
+#   PB7  output 0 (adapter CS, idle low)
+#   PB0, PB1  output 1 (the brake level the TIM3 outputs already hold before STOP)
+PIN_PORTS=[(0x40020000,(10,),((1,0),(7,1))),      # GPIOA
+           (0x40020400,(8,),((0,1),(1,1),(7,0))), # GPIOB
+           (0x40020800,(),()),                    # GPIOC
+           (0x40021C00,(),())]                    # GPIOH (PH0/PH1 oscillator pins)
+PIN_SAVE=48                                       # stack offset of the saved registers: 12 bytes per port, then RCC AHB1ENR
+def _pin_consts(keep,outs):
+    k=0
+    for i in keep: k|=3<<(2*i)
+    om=0; ov=0
+    for i,_ in outs: om|=3<<(2*i); ov|=1<<(2*i)
+    c=(0xFFFFFFFF & ~k & ~om)|ov
+    bsrr=0
+    for i,v in outs: bsrr|=(1<<i) if v else (1<<(i+16))
+    return k,c,bsrr
 def PINS_PRE(ld):
-    s=""
-    for b,k,o in PIN_KEEP:
-        s+=ld('r1',b)+ld('r3',k)+"ldr r0,[r1]\nstr r0,[sp,#%d]\nldr r2,[r1,#0xc]\nstr r2,[sp,#%d]\nand r2,r2,r3\nstr r2,[r1,#0xc]\norn r0,r0,r3\nstr r0,[r1]\n"%(o,o+4)
+    a=PIN_SAVE+12*len(PIN_PORTS)
+    s=ld('r1',0x40023830)+"ldr r0,[r1]\nstr r0,[sp,#%d]\norr r0,r0,#0x87\nstr r0,[r1]\ndsb\n"%a
+    for n,(b,keep,outs) in enumerate(PIN_PORTS):
+        k,c,bsrr=_pin_consts(keep,outs); o=PIN_SAVE+12*n
+        s+=ld('r1',b)+"ldr r0,[r1]\nstr r0,[sp,#%d]\nldr r0,[r1,#0xc]\nstr r0,[sp,#%d]\nldr r0,[r1,#0x14]\nstr r0,[sp,#%d]\n"%(o,o+4,o+8)
+        if bsrr: s+=ld('r0',bsrr)+"str r0,[r1,#0x18]\n"
+        s+=ld('r3',k)+"ldr r0,[r1,#0xc]\nand r0,r0,r3\nstr r0,[r1,#0xc]\nldr r0,[r1]\nand r0,r0,r3\n"+ld('r2',c)+"orr r0,r0,r2\nstr r0,[r1]\n"
     return s
 def PINS_POST(ld):
     s=""
-    for b,k,o in PIN_KEEP:
-        s+=ld('r1',b)+"ldr r0,[sp,#%d]\nstr r0,[r1,#0xc]\nldr r0,[sp,#%d]\nstr r0,[r1]\n"%(o+4,o)
+    for n,(b,keep,outs) in enumerate(PIN_PORTS):
+        o=PIN_SAVE+12*n
+        s+=ld('r1',b)+"ldr r0,[sp,#%d]\nstr r0,[r1,#0xc]\nldr r0,[sp,#%d]\nstr r0,[r1,#0x14]\nldr r0,[sp,#%d]\nstr r0,[r1]\n"%(o+4,o+8,o)
+    s+=ld('r1',0x40023830)+"ldr r0,[sp,#%d]\nstr r0,[r1]\n"%(PIN_SAVE+12*len(PIN_PORTS))
     return s
+STOP_FRAME=PIN_SAVE+12*len(PIN_PORTS)+8          # bytes of stack used by STOP_ASM
 
 def STOP_ASM(ld,pins=True):
     # pins: before STOP put GPIOA/B/C into analog mode (as stock does before STANDBY), keeping the
     #       wake pins PA10 and PB8; restore MODER/PUPDR first thing after wake.
-    return ("push {r4-r7,lr}\nsub sp,#72\n"+ld('r4',0x40000400)+"""movw r0,#8401
+    return ("push {r4-r7,lr}\nsub sp,#%d\n"%STOP_FRAME+ld('r4',0x40000400)+"""movw r0,#8401
 str r0,[r4,#0x3c]
 str r0,[r4,#0x40]
 movs r0,#1
@@ -605,6 +673,7 @@ movs r0,#0
 """+ld('r1',0x20000451)+"""strb r0,[r1]
 """+ld('r0',0x0017799C)+ld('r1',0x20000480)+"""str r0,[r1]
 cpsie i
-add sp,#72
+add sp,#%d
 pop {r4-r7,pc}
+""" % STOP_FRAME+"""
 """)
