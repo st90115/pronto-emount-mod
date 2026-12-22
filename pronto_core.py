@@ -7,7 +7,7 @@ REC=0x08023232                      # 10 records x4: focal mm, max code, min cod
 NAME_AT=[0x0802343C,0x08023450,0x08023464,0x08023478,0x080233EC,0x080233D8,0x08023400,0x08023414,0x080233C4,0x08023428]
 HOOKS={0x0802142E:'00eb8100',0x08020D64:'b0f5b05f',0x0802143E:'1820',0x08021CE8:'00f0cefc',
  0x08020A10:'2821',0x08020A42:'2821',0x08020ACA:'2821',0x08020A6E:'41f2d071',0x080213C8:'41f2d070',
- 0x08021226:'0a21',0x080219F0:'0246501a',0x08020AF4:'032c',0x08021444:'5020',0x08020D24:'414a921d',0x08021ED8:'08201649',0x080209CE:'1d2870d1',0x08022652:'0446002c',0x08021742:'5220',0x08021766:'2a20',0x080234D5:'ff9f7d5f80070840',0x080209B2:'9df80410',0x08021B82:'9df80100',0x080209C6:'9df80400',0x08020D16:'14232c22',0x08020A18:'8989081a',0x08020A4A:'89890844',0x08020A6A:'bdf81800',0x08021230:'01494881',0x08020C7A:'0420',0x08020C80:'0220',0x08020C26:'0420',0x08020C2C:'0220',0x08020B64:'f8b5b148',0x08022258:'38b50446',0x08021B96:'5f488078',0x08021C16:'40484278',0x08021AAA:'93480068',0x08021CAA:'00201149',0x08022EBC:'fef7e8fd',0x0802276C:'10b50121'}
+ 0x08021226:'0a21',0x080219F0:'0246501a',0x08020AF4:'032c',0x08021444:'5020',0x08020D24:'414a921d',0x08021ED8:'08201649',0x080209CE:'1d2870d1',0x08022652:'0446002c',0x08021742:'5220',0x08021766:'2a20',0x080234D5:'ff9f7d5f80070840',0x080209B2:'9df80410',0x08021B82:'9df80100',0x080209C6:'9df80400',0x08020D16:'14232c22',0x08020A18:'8989081a',0x08020A4A:'89890844',0x08020A6A:'bdf81800',0x08021230:'01494881',0x08020C7A:'0420',0x08020C80:'0220',0x08020C26:'0420',0x08020C2C:'0220',0x08020B64:'f8b5b148',0x08022258:'38b50446',0x08021B96:'5f488078',0x08021C16:'40484278',0x08021AAA:'93480068',0x08022EBC:'fef7e8fd',0x0802276C:'10b50121'}
 EXT_AT=APP_END+128          # version>=2: 8 bytes  kick u16, creep u16, 4 reserved
 SIG=b'PRNT'
 BOOT_SLEEP_VAR=0x20001500        # +0/+4 timer A flag/start, +8 own 10 us tick (TIM2 interrupt; the stock zeroes 0x2000044C),
@@ -15,28 +15,33 @@ BOOT_SLEEP_VAR=0x20001500        # +0/+4 timer A flag/start, +8 own 10 us tick (
 SLEEP_10S=1000000                # 10 us ticks
 SLEEP_60S=6000000
 RXFLAG=0x200006A0                # receive state (2 = frame received)
-REMOVED_FLAGS=('drive','noend','dbg','vtravel','noretract')
+ID07_RAM=0x20000060              # RAM template of message 0x07 (frame at 0x20000051): pl[9..10] lens ID (LE); pl[15..18] = +6..+9
+STOCK_LENSID=0x0001; STOCK_FAM07=[0x1a,0x3c,0x9c,0x79]   # stock 0x07 pl[9..10], pl[15..18]; pl[11..14] are 00 00 00 00
+STOCK_PROTO=0x0108; BAD_PROTO=(0x0C05,0x0C06)  # stock 0x07 pl[2..3] = 08 01; the two bad values take special paths in the body
+PROTO_HDR=452                      # version>=20: header +452 pl[2..3] u16, +454 0x08 pl[13] (version>=21), +455 reserved -> 456 bytes
+STOCK_PL13=0xA1                    # stock 0x08 pl[13]; bits 5+6 together make the body demand a 117-byte 0x05 (this firmware sends 105)
+ID07_HDR=420                     # version>=18: header +420 lens ID u16, +422 pl[15..18] 4 bytes, +426 2 reserved -> 428 bytes
+HDR_VER=21
+MIN_VER=17                       # tool files older than this were test builds; they are not read any more
+D08_PL=0x20000097; IDX_RAM=0x20000432   # 0x08 RAM template payload (frame 0x20000091); selected lens index
+STOCK_ATYPE=0xEF9C; STOCK_PL15=0x01; STOCK_PL22=0x02   # 0x08 pl[34..35] (EXIF LensType), pl[15]/pl[22] = EXIF LensSpec flags (DT / SAM)
+D08_HDR=428                      # version>=19: +428 10 x u16 pl[34..35], +448 pl[15], +449 pl[22], +450 flags 0x80|1 pl[14] bit0|2 pl[85] bit6|4 pl[20] from max aperture
+SUB09_RAM=0x20000169; SUB05_RAM=0x200001EF   # adapter sub-type carriers: 0x09 pl[0] & 3 (handshake), 0x05 pl[59] & 3 (every frame); stock 1
+                                 # header +426 = 0x80|sub-type (0 = stock 1).  0x0A is echoed by the stock code; 0x2B has no handler.
 DEF05A=[0,0,0,0,0,0]; DEF05B=[0x26,0xe1,0xf6,0xf6,0xf6,0xf5]
 DEF28A=[0,0,0,0,0,0]; DEF28B=[0xd1,0xd0,0xd5,0xe8,0xe9,0xef]
 SLOT_AT=APP_END+180          # version>=9: 10 lenses x 24 bytes = [05 A][05 B][28 A][28 B] (6 bytes each)
 NOM03=[1.0,1.1,1.2,1.4,1.6,1.8,2.0,2.2,2.5,2.8,3.2,3.5,4.0,4.5,5.0,5.6,6.3,7.1,8.0,9.0,10,11,13,14,16,18,20,22]
 NOM05=[1.0,1.2,1.4,1.7,2.0,2.4,2.8,3.3,4.0,4.8,5.6,6.7,8.0,9.5,11,13,16,19,22]
-# stock select ranges per lens index (from the original compare chain)
-STOCK_RANGES={0:[(0x1600,0x1600)],1:[(0x1601,0x166F)],2:[(0x1670,0x16BF)],3:[(0x1700,0x1700)],
- 4:[(0x16C0,0x16FF),(0x1701,0x176F)],5:[(0x1770,0x17BF)],6:[(0x1800,0x1800)],
- 7:[(0x17C0,0x17FF),(0x1801,0x186F)],8:[(0x1870,0x18BF)],9:[(0x1900,0x1900)]}
 STOCK_SEL_F=[8,9,10,11,13,14,16,18,20,22]       # labels only
 
 def nominal(ev): return NOM03 if ev==0.3 else NOM05
 def cell(ev): return Fraction(256,3) if ev==0.3 else Fraction(128)
 def snap_grid(f,ev):
     nom=nominal(ev); return min(range(len(nom)),key=lambda k:abs(math.log2(f/nom[k])))
-def grid_label(k,ev): 
-    v=nominal(ev)[k]; return ('%g'%v)
 def code_from_grid(k,ev):           # aperture code (1 byte): 8 per light stop, f/1.0 = 0x08
     return int(round(8+8*(Fraction(k,3) if ev==0.3 else Fraction(k,2))))
 def code_to_f(c): return 2**((c-8)/16.0)
-def code_to_av(c): return 4096+(c-8)*32
 def fmt_f(f): return ('%.1f'%f).rstrip('0').rstrip('.') if f<10 else '%d'%round(f)
 
 STOCK_MASK=[(0x08023232,40),(0x080233C4,200),(0x080234D5,8)]   # lens records, names, 0x01 bitmap: rewritten from the GUI
@@ -57,9 +62,10 @@ def to_stock(img):
     for a,h in HOOKS.items(): img[a-BASE:a-BASE+len(h)//2]=bytes.fromhex(h)
     return bytes(img)
 
-# ---------- header block layout at APP_END ----------
-# +0 'PRNT' +4 ver +5 ev(0=0.3,1=0.5) +6 stopflag +7 res  +8 slotA[6] +14 slotBtail[5] +19 res
-# +20 slotBfirst[10] +30 res[2] +32 table 16x(lo,hi,idx,res) = 96  -> 128 bytes
+# ---------- header block at APP_END (456 bytes) ----------
+# +0 'PRNT' +4 ver +5 ev(0=0.3,1=0.5) +6 power save +7 unit/PID flags  +8..+30 exit pupils and option flags (OPT_HDR)
+# +32 aperture table 16 x (lo,hi,idx,res) -> 128  +128 kick, creep, Fn flags  +136 select apertures
+# +178 history / position flags  +180 per-lens slots  +420 ID07_HDR  +428 D08_HDR  +452 PROTO_HDR
 def parse(raw):
     if raw[:16]!=HDRTXT: raise ValueError('檔頭不是 GFX2CANON_V1.001，不是 PRONTO 韌體')
     img=raw[16:]
@@ -69,51 +75,37 @@ def parse(raw):
     ours=img[0x3714:0x3718]==SIG if len(img)>0x3718 else False
     if not ours and not stock_check(img): raise ValueError('不是原廠 V1.03 也不是本工具輸出的檔案（關鍵位址不符）')
     if len(img)==STOCK_LEN-16 and not stock_check(img): raise ValueError('不是原廠 V1.03')
-    p=dict(noretract=False,vtravel=False,dbg=False,posfix=False,rechist=False,margin=0,caps=caps_decode(img[0x34D5:0x34DD]),noend=False,drive=False,fnstep=False,fnsnap=False,ver=0,fnmin=img[0x1444],fnauto=False,tol=img[0x0AF4],unit=False,pid=False,kick=1040,creep=650,ev=0.3,stop=False,stoppins=True,optfile=False,xpd=None,drivescan=False,dsspeed=True,dsabsorb=True,scanpwm=2500,bootsleep=False,fnmax=img[0x143E],s05A=[list(DEF05A) for _ in range(10)],s05B=[list(DEF05B) for _ in range(10)],s28A=[list(DEF28A) for _ in range(10)],s28B=[list(DEF28B) for _ in range(10)],sel=[float(x) for x in STOCK_SEL_F])
-    # stock slot values: 0x05 slot B = 26 00.. (0x28 had 27); tool files carry explicit data
+    p=dict(posfix=False,rechist=False,caps=caps_decode(img[0x34D5:0x34DD]),fnstep=False,fnsnap=False,ver=0,fnmin=img[0x1444],fnauto=False,tol=img[0x0AF4],unit=False,pid=False,kick=1040,creep=650,ev=0.3,stop=False,optfile=False,xpd=None,drivescan=False,dsspeed=True,dsabsorb=True,scanpwm=2500,lensid=STOCK_LENSID,fam07=list(STOCK_FAM07),proto=STOCK_PROTO,pl13=STOCK_PL13,subtype=1,atype=[STOCK_ATYPE]*10,pl15=STOCK_PL15,pl22=STOCK_PL22,lib14=False,fl85=False,ap20=False,fnmax=img[0x143E],s05A=[list(DEF05A) for _ in range(10)],s05B=[list(DEF05B) for _ in range(10)],s28A=[list(DEF28A) for _ in range(10)],s28B=[list(DEF28B) for _ in range(10)],sel=[float(x) for x in STOCK_SEL_F])
+    # stock image: slot values are the defaults above; tool files carry their own in the header
     p['focal']=[img[REC-BASE+4*i] for i in range(10)]
     p['maxap']=[img[REC-BASE+4*i+1] for i in range(10)]
     p['minap']=[img[REC-BASE+4*i+2] for i in range(10)]
     p['defocus']=[img[REC-BASE+4*i+3] for i in range(10)]
     p['name']=[bytes(img[a-BASE:a-BASE+20]).split(b'\0')[0].decode('latin1') for a in NAME_AT]
     if ours:
-        h=img[0x3714-0x0:0x3714+128]; p['ver']=h[4]
-        p['ev']=0.5 if h[5]==1 else 0.3; p['stop']=bool(h[6]&1); p['stoppins']=bool(h[6]&2); p['bootsleep']=bool(h[6]&4) if h[4]>=17 else False
-        if h[4]>=2:
-            p['unit']=bool(h[7]&1); p['pid']=bool(h[7]&2)
-            ex=img[0x3714+128:0x3714+136]; p['kick'],p['creep']=struct.unpack('<HH',ex[:4])
-            if h[4]>=3:
-                p['fnauto']=bool(ex[4]&1); p['fnsnap']=bool(ex[5]&1) if h[4]>=4 else False; p['fnstep']=bool(ex[5]&2) if h[4]>=4 else False
-                p['drive']=bool(ex[6]&1) if h[4]>=5 else False
-                p['noend']=bool(ex[7]&1) if h[4]>=6 else False
-                if h[4]>=7: p['margin']=struct.unpack('<h',img[0x3714+176:0x3714+178])[0]
-                if h[4]>=8: p['rechist']=bool(img[0x3714+178]&1); p['posfix']=bool(img[0x3714+178]&2)
-                if h[4]>=11: p['dbg']=bool(img[0x3714+179]&1); p['vtravel']=bool(img[0x3714+179]&2) if h[4]>=12 else False; p['noretract']=bool(img[0x3714+179]&4) if h[4]>=13 else False
-                fx=struct.unpack('<10H',img[0x3714+136:0x3714+156]); p['sel']=[v/100.0 for v in fx]
-        if h[4]>=15:
-            o=0x3714+OPT_HDR; p['xpd']=[v/10.0 for v in struct.unpack('<10H',img[o:o+20])]; p['optfile']=bool(img[o+20]&1)
-            if h[4]>=16: p['drivescan']=bool(img[o+20]&2); p['dsspeed']=not img[o+20]&4; p['dsabsorb']=not img[o+20]&8; p['scanpwm']=struct.unpack('<H',img[o+21:o+23])[0]
-        if h[4]>=9:
-            t=img[0x3714+180:0x3714+420]
-            for i in range(10):
-                r=t[24*i:24*i+24]; p['s05A'][i]=list(r[0:6]); p['s05B'][i]=list(r[6:12]); p['s28A'][i]=list(r[12:18]); p['s28B'][i]=list(r[18:24])
-        else:       # older tool files: one shared slot A, one shared slot B tail, a per-lens first byte, same for 0x05 and 0x28
-            sa=list(h[8:14]); tail=list(h[14:19]); first=list(h[20:30])
-            for i in range(10):
-                p['s05A'][i]=list(sa); p['s28A'][i]=list(sa); p['s05B'][i]=[first[i]]+tail; p['s28B'][i]=[first[i]]+tail
-        ents=[struct.unpack('<HHBB',h[32+6*i:38+6*i]) for i in range(16)]
-        ents=[(lo,hi,idx) for lo,hi,idx,_ in ents if lo<=hi]
-        for idx in range(10 if h[4]<3 else 0):
-            mine=sorted((lo,hi) for lo,hi,i in ents if i==idx)
-            if mine==sorted(STOCK_RANGES[idx]): continue
-            if len(mine)!=1: continue
-            lo,hi=mine[0]; av=(lo+hi+1)/2.0
-            f=2**((av-4096)/512.0); k=snap_grid(f,p['ev']); p['sel'][idx]=nominal(p['ev'])[k]
+        h=img[0x3714:0x3714+128]; v=p['ver']=h[4]
+        if v<MIN_VER: raise ValueError('這是舊的測試版工具產生的檔案（標頭版本 %d），已不支援。請改匯入原廠 BIN；之前儲存的設定檔 .json 仍可讀取。'%v)
+        p['ev']=0.5 if h[5]==1 else 0.3; p['stop']=bool(h[6]&1); p['unit']=bool(h[7]&1); p['pid']=bool(h[7]&2)
+        ex=img[0x3714+128:0x3714+136]; p['kick'],p['creep']=struct.unpack('<HH',ex[:4])
+        p['fnauto']=bool(ex[4]&1); p['fnsnap']=bool(ex[5]&1); p['fnstep']=bool(ex[5]&2)
+        p['sel']=[x/100.0 for x in struct.unpack('<10H',img[0x3714+136:0x3714+156])]
+        p['rechist']=bool(img[0x3714+178]&1); p['posfix']=bool(img[0x3714+178]&2)
+        o=0x3714+OPT_HDR; p['xpd']=[x/10.0 for x in struct.unpack('<10H',img[o:o+20])]; f=img[o+20]
+        p['optfile']=bool(f&1); p['drivescan']=bool(f&2); p['dsspeed']=not f&4; p['dsabsorb']=not f&8; p['scanpwm']=struct.unpack('<H',img[o+21:o+23])[0]
+        t=img[0x3714+180:0x3714+420]
+        for i in range(10):
+            r=t[24*i:24*i+24]; p['s05A'][i]=list(r[0:6]); p['s05B'][i]=list(r[6:12]); p['s28A'][i]=list(r[12:18]); p['s28B'][i]=list(r[18:24])
+        if v>=18:
+            o=0x3714+ID07_HDR; p['lensid']=struct.unpack('<H',img[o:o+2])[0]; p['fam07']=list(img[o+2:o+6]); p['subtype']=img[o+6]&3 if img[o+6]&0x80 else 1
+        if v>=19:
+            o=0x3714+D08_HDR; p['atype']=list(struct.unpack('<10H',img[o:o+20])); p['pl15']=img[o+20]; p['pl22']=img[o+21]; fl=img[o+22]
+            p['lib14']=bool(fl&1); p['fl85']=bool(fl&2); p['ap20']=bool(fl&4)
+        if v>=20: p['proto']=struct.unpack('<H',img[0x3714+PROTO_HDR:0x3714+PROTO_HDR+2])[0]
+        if v>=21: p['pl13']=img[0x3714+PROTO_HDR+2]
     if p['optfile']: p['caps']=[i for i in p['caps'] if i not in OPT_IDS]
     if p['drivescan']: p['caps']=[i for i in p['caps'] if i not in DS_IDS]
     if p['xpd'] is None: p['xpd']=[auto_xpd(f) for f in p['focal']]
     p['foreign']=foreign_changes(base)
-    p['legacy']=[n for n,k in (('Drive 支援','drive'),('診斷記錄','dbg'),('虛擬行程延伸','vtravel'),('關機不縮回／開機不歸位','noretract'),('不回報行程末端旗標','noend')) if p.get(k)]+(['行程上限調整 %+d'%p['margin']] if p.get('margin') else [])
     return p,base
 
 def validate(p):
@@ -137,13 +129,21 @@ def validate(p):
             v=p[key][i]; need(len(v)==6 and all(isinstance(x,int) and 0<=x<=255 for x in v),'索引%d %s 需要 6 個 00–FF 的 byte'%(i,nm))
     need(set(p['caps'])<=set(STOCK_CAPS),'宣告的訊息 ID 只能是原廠已有的子集合（不能新增沒有實作的）：'+','.join('%02X'%i for i in sorted(set(p['caps'])-set(STOCK_CAPS))))
     need(1 in p['caps'],'訊息 0x01 一定要宣告')
-    need(not p.get('bootsleep') or p['stop'],'「相機沒有回應時也睡」需要同時勾選「關機 STOP + 關 ADC」')
     for i in range(10):
         need(10.0<=p['xpd'][i]<=273.0,'索引%d 出瞳距離必須在 10–273 mm'%i)
     if p['drivescan']:
         need(p['rechist'],'Drive／掃描需要同時勾選「記錄歷史修正」（否則會送出長度錯誤的完成回覆）')
         need(300<=p['scanpwm']<=5040,'掃描推力上限必須在 300–5040 之間')
     need(0x08<=p['fnmin']<=0x50 and p['fnmin']>=p['fnmax'],'Fn 開機最小光圈碼必須在最大光圈碼與 0x50 之間（f 值：最小光圈不可比最大光圈寬）')
+    need(isinstance(p.get('lensid'),int) and 0<=p['lensid']<=0xFFFF,'0x07 Lens ID 必須是 0000–FFFF（hex）')
+    f7=p.get('fam07'); need(isinstance(f7,list) and len(f7)==4 and all(isinstance(x,int) and 0<=x<=255 for x in f7),'0x07 pl[15..18] 需要 4 個 00–FF 的 byte')
+    pv=p.get('proto'); need(isinstance(pv,int) and 0<=pv<=0xFFFF and pv not in BAD_PROTO,'0x07 pl[2..3] 協議版本必須是 0000–FFFF，且不可用 0C05／0C06（機身會走特殊流程）')
+    b=p.get('pl13'); need(isinstance(b,int) and 0<=b<=255,'0x08 pl[13] 必須是 00–FF')
+    need(b&0x60!=0x60,'0x08 pl[13] 的 bit5 和 bit6 不可同時為 1（例如 E1、61）：機身會要求 117 bytes 的 0x05，本韌體只送 105，連線會中斷')
+    need(p.get('subtype') in (0,1,2,3),'轉接環 subtype 只能是 0、1、2、3')
+    need(p.get('subtype')==1 or 0x2B not in p['caps'],'改了轉接環 subtype 時不可宣告 0x2B（本韌體沒有實作 0x2B 回覆，機身送來會一直等）：請從訊息 ID 清單移除 2B')
+    a=p.get('atype'); need(isinstance(a,list) and len(a)==10 and all(isinstance(x,int) and 0<=x<=0xFFFF for x in a),'0x08 pl[34..35]（A 接環 LensType）必須是 0–65535 的整數')
+    need(all(isinstance(p.get(k),int) and 0<=p[k]<=255 for k in ('pl15','pl22')),'0x08 pl[15]／pl[22] 必須是 00–FF')
     sv=sel_values(p)
     for i,f in enumerate(sv):
         need(1.0<=f<=22.6,'索引%d 鏡頭選擇光圈 %.2f 超出範圍 f/1.0–f/22.6'%(i,f))
@@ -195,6 +195,19 @@ def optical_file(focal,maxc,minc,xpd,travel_mm=5.0):
     x=0
     for w in struct.unpack('<%dI'%(len(f)//4),f): x^=w
     return f+struct.pack('<I',x)
+def bcd_ap(code,ev=0.3):
+    """nameplate max aperture as Sony BCD: f/4.5 -> 0x45, f/2 -> 0x20, f/11 -> 0x11"""
+    f=code_to_f(code); n=min(nominal(ev),key=lambda v:abs(math.log2(f/v)))
+    t=('%g'%n); d=t.replace('.','') if '.' in t else (t+'0' if len(t)==1 else t)
+    return int(d[:2],16)
+def slotb_from_pupil(xpd_mm,focal_mm):
+    """0x05 slot B type-0 row, flat curve: value/256 = pupil magnification p = exit-pupil distance / focal length
+    (E-mount-protocol-RE optical_data.md 3, 5.1).  e = 2 for p < 2, e = 1 for p < 4, e = 0 above; bit 7 clear."""
+    p=xpd_mm/float(focal_mm)
+    for e in (2,1,0):
+        v0=int(round(p*256*(1<<e)))
+        if v0<=0x7FF: return [(e<<4)|(v0>>8),v0&0xFF,0,0,0,0]
+    return [0x07,0xFF,0,0,0,0]
 def caps_decode(b8): return [n+1 for n in range(64) if b8[n//8]>>(n%8)&1]
 def caps_encode(ids):
     b=bytearray(8)
@@ -227,8 +240,6 @@ def build(raw,p):
     ks=Ks(KS_ARCH_ARM,KS_MODE_THUMB)
     def asm(src,addr): return bytes(ks.asm(src,addr)[0])
     def ld(r,v): return "movw %s,#%d\nmovt %s,#%d\n"%(r,v&0xffff,r,(v>>16)&0xffff)
-    for k in REMOVED_FLAGS: p[k]=False
-    p['margin']=0
     validate(p)
     _,img=parse(raw); img=bytearray(img)
     off=lambda a:a-BASE
@@ -239,13 +250,19 @@ def build(raw,p):
     ents=table_entries(p)
     tbl=b''.join(struct.pack('<HHBB',lo,hi,i,0) for lo,hi,i in ents)
     tbl+=struct.pack('<HHBB',1,0,0,0)*(16-len(ents))
-    hdr=SIG+bytes([17,1 if p['ev']==0.5 else 0,(1 if p['stop'] else 0)|(2 if p['stop'] and p.get('stoppins',True) else 0)|(4 if p['stop'] and p.get('bootsleep') else 0),(1 if p['unit'] else 0)|(2 if p['pid'] else 0)])+bytes(6)+bytes(5)+b'\0'+bytes(10)+b'\0\0'+tbl
+    hdr=SIG+bytes([HDR_VER,1 if p['ev']==0.5 else 0,7 if p['stop'] else 0,(1 if p['unit'] else 0)|(2 if p['pid'] else 0)])+bytes(6)+bytes(5)+b'\0'+bytes(10)+b'\0\0'+tbl
     assert len(hdr)==128
-    hdr+=struct.pack('<HHBBBB',p['kick'],p['creep'],1 if p['fnauto'] else 0,(1 if p['fnsnap'] else 0)|(2 if p['fnstep'] else 0),1 if p['drive'] else 0,1 if p['noend'] else 0)+struct.pack('<10H',*[int(round(f*100)) for f in sel_values(p)])+struct.pack('<10H',*[int(round(av_of(f))) for f in sel_values(p)])+struct.pack('<hBB',p['margin'],(1 if p['rechist'] else 0)|(2 if p['posfix'] else 0),(1 if p['dbg'] else 0)|(2 if p['vtravel'] else 0)|(4 if p['noretract'] else 0))
+    hdr+=struct.pack('<HHBBBB',p['kick'],p['creep'],1 if p['fnauto'] else 0,(1 if p['fnsnap'] else 0)|(2 if p['fnstep'] else 0),0,0)+struct.pack('<10H',*[int(round(f*100)) for f in sel_values(p)])+struct.pack('<10H',*[int(round(av_of(f))) for f in sel_values(p)])+struct.pack('<hBB',0,(1 if p['rechist'] else 0)|(2 if p['posfix'] else 0),0)
     hdr+=b''.join(bytes(p['s05A'][i])+bytes(p['s05B'][i])+bytes(p['s28A'][i])+bytes(p['s28B'][i]) for i in range(10))
     assert len(hdr)==420
     hdr=hdr[:OPT_HDR]+struct.pack('<10H',*[int(round(x*10)) for x in p['xpd']])+bytes([(1 if p['optfile'] else 0)|(2 if p['drivescan'] else 0)|(0 if p.get('dsspeed',True) else 4)|(0 if p.get('dsabsorb',True) else 8)])+struct.pack('<H',p['scanpwm'])+hdr[OPT_HDR+23:]
     assert len(hdr)==420
+    hdr+=struct.pack('<H',p['lensid'])+bytes(p['fam07'])+bytes([0x80|p['subtype'],0])
+    assert len(hdr)==428
+    hdr+=struct.pack('<10H',*p['atype'])+bytes([p['pl15'],p['pl22'],0x80|(1 if p['lib14'] else 0)|(2 if p['fl85'] else 0)|(4 if p['ap20'] else 0),0])
+    assert len(hdr)==452
+    hdr+=struct.pack('<HBB',p['proto'],p['pl13'],0)
+    assert len(hdr)==456
     cur=APP_END; out=[(cur,hdr)]; cur+=len(hdr)
     def place(b):
         nonlocal cur
@@ -258,11 +275,35 @@ def build(raw,p):
     a_lk=place(lk)
     img[off(0x08020D64):off(0x08020D64)+4]=asm("b.w 0x%08x"%a_lk,0x08020D64)
     # (1) slot A / slot B init copy (after index known, r0=record base+..., r1=index)
+    d08=p['atype']!=[STOCK_ATYPE]*10 or p['pl15']!=STOCK_PL15 or p['pl22']!=STOCK_PL22 or p['lib14'] or p['fl85'] or p['ap20']
+    if d08: a_t08=place(b''.join(struct.pack('<HBB',p['atype'][i],bcd_ap(p['maxap'][i],p['ev']),0) for i in range(10)))
     s="add.w r0,r0,r1,lsl #2\nadd.w r1,r1,r1,lsl #1\nlsls r1,r1,#3\n"+ld('r2',SLOT_AT)+"add r2,r2,r1\n"
     for k,dest in enumerate((0x200001D4,0x20000268)):
         s+=ld('r12',dest)
         for i in range(12): s+="ldrb r3,[r2,#%d]\nstrb r3,[r12,#%d]\n"%(12*k+i,i)
-    if p['stop'] and p.get('bootsleep'):
+    # (18) message 0x07: lens ID pl[9..10] and pl[15..18], written into the RAM template (only when they differ from stock)
+    if p['lensid']!=STOCK_LENSID or list(p['fam07'])!=STOCK_FAM07:
+        s+=ld('r2',ID07_RAM)
+        for k,b in enumerate([p['lensid']&0xff,p['lensid']>>8]+[0,0,0,0]+list(p['fam07'])): s+='movs r3,#%d\nstrb r3,[r2,#%d]\n'%(b,k)
+    # (21) message 0x07 pl[2..3]: protocol version (= pl[9] - 7), only when it differs from stock
+    if p['proto']!=STOCK_PROTO:
+        s+=ld('r2',ID07_RAM-7)
+        for k,b in enumerate((p['proto']&0xff,p['proto']>>8)): s+='movs r3,#%d\nstrb r3,[r2,#%d]\n'%(b,k)
+    # (22) message 0x08 pl[13], only when it differs from stock
+    if p['pl13']!=STOCK_PL13: s+=ld('r2',D08_PL)+'movs r3,#%d\nstrb r3,[r2,#13]\n'%p['pl13']
+    # (20) message 0x08: pl[34..35] per index (EXIF LensType, the type-5 AF-range library ID), pl[14] bit 0 (library entry usable),
+    #      pl[15]/pl[22] LensSpec flags, pl[20] nameplate max aperture (BCD), pl[85] bit 6 (feature level 3)
+    if d08:
+        s+=ld('r2',IDX_RAM)+'ldrb r3,[r2]\ncmp r3,#9\nit hi\nmovhi r3,#0\n'+ld('r2',a_t08)+'add.w r2,r2,r3,lsl #2\n'+ld('r12',D08_PL)
+        s+='ldrb r3,[r2]\nstrb r3,[r12,#34]\nldrb r3,[r2,#1]\nstrb r3,[r12,#35]\n'
+        if p['ap20']: s+='ldrb r3,[r2,#2]\nstrb r3,[r12,#20]\n'
+        s+='movs r3,#%d\nstrb r3,[r12,#15]\nmovs r3,#%d\nstrb r3,[r12,#22]\n'%(p['pl15'],p['pl22'])
+        if p['lib14']: s+='ldrb r3,[r12,#14]\norr r3,r3,#1\nstrb r3,[r12,#14]\n'
+        if p['fl85']: s+='ldrb r3,[r12,#85]\norr r3,r3,#0x40\nstrb r3,[r12,#85]\n'
+    # (19) adapter sub-type: low 2 bits of 0x09 pl[0] and 0x05 pl[59] (kept consistent so the body never starts 0x2B)
+    if p['subtype']!=1:
+        for a in (SUB09_RAM,SUB05_RAM): s+=ld('r2',a)+'ldrb r3,[r2]\nbic r3,r3,#3\norr r3,r3,#%d\nstrb r3,[r2]\n'%p['subtype']
+    if p['stop']:
         s+=ld('r2',BOOT_SLEEP_VAR)+"movs r3,#0\nstr r3,[r2]\nstr r3,[r2,#12]\n"
     s+="b.w 0x08021432\n"
     a_p2=place(asm(s,cur))
@@ -417,7 +458,7 @@ def build(raw,p):
         img[off(0x08021B82):off(0x08021B82)+4]=asm("b.w 0x%08x"%a_pf,0x08021B82)
     # (3) STOP + ADC off
     if p['stop']:
-        a_st=place(asm(STOP_ASM(ld,p.get('stoppins',True)),cur))
+        a_st=place(asm(STOP_ASM(ld),cur))
         img[off(0x08021CE8):off(0x08021CE8)+4]=asm("bl 0x%08x"%a_st,0x08021CE8)
         # (17) camera silent: sleep without message 0x16.  The stock firmware sleeps only after 0x16, so it runs at full
         #      speed when it is mounted on a switched-off body or the battery is inserted (state 0 waits for PB8), when a
@@ -431,28 +472,27 @@ def build(raw,p):
         #        state 5 (running): B >= 60 s only; a pause with the body's UART still on (PA10 high) never sleeps.
         #        states 8 and 0x0A (the 0x16 shutdown path): never; the stock code there has its own way to STOP.
         #      Before STOP the motor is stopped and its motion state cleared; PB8 high wakes it and state 0 handshakes.
-        if p.get('bootsleep'):
-            V=BOOT_SLEEP_VAR
-            clr=(("movs r0,#0\nbl 0x%08x\n"%a_cancel) if a_cancel else "")+("bl 0x0802212C\nmovs r0,#0\n"+ld('r1',0x20000452)+"strb r0,[r1]\n"+ld('r1',0x200006C4)+"strb r0,[r1]\n"+ld('r1',0x2000021E)+"strb r0,[r1]\n"+ld('r1',0x200006D4)+"strh r0,[r1]\n")
-            wd=("push {r4,lr}\n"+ld('r4',V)+ld('r0',0x20000451)+"ldrb r3,[r0]\ncmp r3,#8\nbeq reset\ncmp r3,#0x0a\nbeq reset\n"
-                +ld('r0',0x42408220)+"ldr r0,[r0]\ncmp r0,#0\nbne reset\n"+ld('r0',RXFLAG)+"ldrb r0,[r0]\ncmp r0,#0\nbne reset\n"
-                "ldr r1,[r4,#8]\n"
-                "ldr r2,[r4]\ncmp r2,#0\nbne arun\nmovs r2,#1\nstr r2,[r4]\nstr r1,[r4,#4]\n"
-                "arun:\n"+ld('r0',0x42400228)+"ldr r0,[r0]\ncmp r0,#0\nbne breset\n"
-                "ldr r2,[r4,#12]\ncmp r2,#0\nbne brun\nmovs r2,#1\nstr r2,[r4,#12]\nstr r1,[r4,#16]\nb brun\n"
-                "breset:\nmovs r2,#0\nstr r2,[r4,#12]\n"
-                "brun:\nldr r2,[r4,#4]\nsubs r2,r1,r2\nmov.w r12,#0\nldr r0,[r4,#12]\ncmp r0,#0\nbeq nob\nldr r0,[r4,#16]\nsub r12,r1,r0\n"
-                "nob:\ncmp r3,#0\nbne n0\n"+ld('r0',SLEEP_10S)+"cmp r2,r0\nbhs slp\nb done\n"
-                "n0:\ncmp r3,#5\nbne nh\n"+ld('r0',SLEEP_60S)+"cmp r12,r0\nbhs slp\nb done\n"
-                "nh:\n"+ld('r0',SLEEP_10S)+"cmp r12,r0\nbhs slp\n"+ld('r0',SLEEP_60S)+"cmp r2,r0\nbhs slp\nb done\n"
-                "slp:\n"+clr+"bl 0x%08x\n"%a_st+
-                "reset:\nmovs r2,#0\nstr r2,[r4]\nstr r2,[r4,#12]\n"
-                "done:\npop {r4,lr}\nb.w 0x08021A90\n")
-            a_wd=place(asm(wd,cur))
-            img[off(0x08022EBC):off(0x08022EBC)+4]=asm("bl 0x%08x"%a_wd,0x08022EBC)
-            tk=ld('r1',V)+"ldr r0,[r1,#8]\nadds r0,#1\nstr r0,[r1,#8]\npush {r4,lr}\nmovs r1,#1\nb.w 0x08022770\n"
-            a_tk=place(asm(tk,cur))
-            img[off(0x0802276C):off(0x0802276C)+4]=asm("b.w 0x%08x"%a_tk,0x0802276C)
+        V=BOOT_SLEEP_VAR
+        clr=(("movs r0,#0\nbl 0x%08x\n"%a_cancel) if a_cancel else "")+("bl 0x0802212C\nmovs r0,#0\n"+ld('r1',0x20000452)+"strb r0,[r1]\n"+ld('r1',0x200006C4)+"strb r0,[r1]\n"+ld('r1',0x2000021E)+"strb r0,[r1]\n"+ld('r1',0x200006D4)+"strh r0,[r1]\n")
+        wd=("push {r4,lr}\n"+ld('r4',V)+ld('r0',0x20000451)+"ldrb r3,[r0]\ncmp r3,#8\nbeq reset\ncmp r3,#0x0a\nbeq reset\n"
+            +ld('r0',0x42408220)+"ldr r0,[r0]\ncmp r0,#0\nbne reset\n"+ld('r0',RXFLAG)+"ldrb r0,[r0]\ncmp r0,#0\nbne reset\n"
+            "ldr r1,[r4,#8]\n"
+            "ldr r2,[r4]\ncmp r2,#0\nbne arun\nmovs r2,#1\nstr r2,[r4]\nstr r1,[r4,#4]\n"
+            "arun:\n"+ld('r0',0x42400228)+"ldr r0,[r0]\ncmp r0,#0\nbne breset\n"
+            "ldr r2,[r4,#12]\ncmp r2,#0\nbne brun\nmovs r2,#1\nstr r2,[r4,#12]\nstr r1,[r4,#16]\nb brun\n"
+            "breset:\nmovs r2,#0\nstr r2,[r4,#12]\n"
+            "brun:\nldr r2,[r4,#4]\nsubs r2,r1,r2\nmov.w r12,#0\nldr r0,[r4,#12]\ncmp r0,#0\nbeq nob\nldr r0,[r4,#16]\nsub r12,r1,r0\n"
+            "nob:\ncmp r3,#0\nbne n0\n"+ld('r0',SLEEP_10S)+"cmp r2,r0\nbhs slp\nb done\n"
+            "n0:\ncmp r3,#5\nbne nh\n"+ld('r0',SLEEP_60S)+"cmp r12,r0\nbhs slp\nb done\n"
+            "nh:\n"+ld('r0',SLEEP_10S)+"cmp r12,r0\nbhs slp\n"+ld('r0',SLEEP_60S)+"cmp r2,r0\nbhs slp\nb done\n"
+            "slp:\n"+clr+"bl 0x%08x\n"%a_st+
+            "reset:\nmovs r2,#0\nstr r2,[r4]\nstr r2,[r4,#12]\n"
+            "done:\npop {r4,lr}\nb.w 0x08021A90\n")
+        a_wd=place(asm(wd,cur))
+        img[off(0x08022EBC):off(0x08022EBC)+4]=asm("bl 0x%08x"%a_wd,0x08022EBC)
+        tk=ld('r1',V)+"ldr r0,[r1,#8]\nadds r0,#1\nstr r0,[r1,#8]\npush {r4,lr}\nmovs r1,#1\nb.w 0x08022770\n"
+        a_tk=place(asm(tk,cur))
+        img[off(0x0802276C):off(0x0802276C)+4]=asm("b.w 0x%08x"%a_tk,0x0802276C)
     end=cur
     res=bytearray(img[:APP_END-BASE])+b'\0'*(end-APP_END)
     for a,b in out: res[off(a):off(a)+len(b)]=b
@@ -497,8 +537,8 @@ def PINS_POST(ld):
     return s
 STOP_FRAME=PIN_SAVE+12*len(PIN_PORTS)+8          # bytes of stack used by STOP_ASM
 
-def STOP_ASM(ld,pins=True):
-    # pins: before STOP put GPIOA/B/C into analog mode (as stock does before STANDBY), keeping the
+def STOP_ASM(ld):
+    # before STOP put GPIOA/B/C into analog mode (as stock does before STANDBY), keeping the
     #       wake pins PA10 and PB8; restore MODER/PUPDR first thing after wake.
     return ("push {r4-r7,lr}\nsub sp,#%d\n"%STOP_FRAME+ld('r4',0x40000400)+"""movw r0,#8401
 str r0,[r4,#0x3c]
@@ -562,7 +602,7 @@ str r0,[r5]
 str r0,[sp,#36]
 orr r0,r0,#4
 str r0,[r6]
-"""+(PINS_PRE(ld) if pins else "")+ld('r7',0x40020410)+"""sleep:
+"""+PINS_PRE(ld)+ld('r7',0x40020410)+"""sleep:
 ldr r0,[r7]
 tst r0,#0x100
 bne wake
@@ -582,7 +622,7 @@ str r0,[r1,#4]
 dsb
 b sleep
 wake:
-"""+(PINS_POST(ld) if pins else "")+ld('r6',0xE000ED10)+"""ldr r0,[sp,#36]
+"""+PINS_POST(ld)+ld('r6',0xE000ED10)+"""ldr r0,[sp,#36]
 str r0,[r6]
 """+ld('r5',0x40007000)+"""ldr r0,[sp,#32]
 str r0,[r5]

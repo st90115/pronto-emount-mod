@@ -16,11 +16,14 @@ Made with [Claude](https://claude.ai) (Anthropic). 韌體分析、補丁程式�
 - PID 規則、起步／維持推力、到位容許、位置單位 1:1
 - 0x01 能力宣告清單（移除未實作的 ID）
 - 記錄歷史修正、位置回報修正
+- 依出瞳距離／焦距計算 0x05 slot B
+- 轉接環身分欄位（實驗）：0x07 Lens ID、特徵碼、協議版本、subtype；0x08 的 A 接環 LensType、各旗標與 pl[13]
 - 光學檔 0x3D／0x3A／0x3B（實驗）
 - Drive 0x3C／掃描 0x1F（讓對比對焦能在行程兩端找焦）
 - 設定檔儲存／讀取、GUI 以外修改的偵測
+- 視窗內建每個欄位的說明
 
-細節見 [README.txt](README.txt)。
+每個欄位的意義寫在視窗右側的「說明」，其他見 [README.txt](README.txt)。
 
 ## 實機結果（A6300、A7 IV）
 
@@ -30,6 +33,8 @@ Made with [Claude](https://claude.ai) (Anthropic). 韌體分析、補丁程式�
 | Fn 選鏡頭 | A6300 需精簡宣告清單；A7 IV 不支援原廠的選鏡頭流程 |
 | Drive／掃描 | A6300 對比對焦在最遠端可以找回焦點；掃描推力上限 5040 時多數半按一次即對焦 |
 | 光學檔 | A6300、A7 IV 沒有看到效果 |
+| 0x05 slot B | A6300 對比對焦：值正確時畫面邊緣到中心都能對焦 |
+| 轉接環身分欄位 | A6300：改 Lens ID、特徵碼、A 接環欄位，相位對焦範圍沒有變大；subtype 2 會被當成手動鏡頭 |
 | 對比對焦 AF-C | 轉接環模式下機身只開放 AF-S（原廠韌體也一樣） |
 
 ## 使用
@@ -43,7 +48,7 @@ python pronto_gui.py
 
 ## 原理
 
-韌體是 STM32F4 映像（基底 0x08020000，檔案 = 16 bytes 檔頭 + 映像）。`pronto_core.py` 用 keystone 組譯 Thumb 補丁，原廠位址以 `b.w` 跳到附加在 0x08023714 之後的程式，並寫入保存 GUI 設定的 PRNT 標頭；匯入時把掛鉤還原成原廠再重建，所以任何版本產生的檔案都能重新編輯。`pronto_gui.py` 是 tkinter 視窗。
+韌體是 STM32F4 映像（基底 0x08020000，檔案 = 16 bytes 檔頭 + 映像）。`pronto_core.py` 用 keystone 組譯 Thumb 補丁，原廠位址以 `b.w` 跳到附加在 0x08023714 之後的程式，並寫入保存 GUI 設定的 PRNT 標頭；匯入時把掛鉤還原成原廠再重建，所以本工具產生的檔案（標頭版本 17 以上）可以再匯入編輯；更早的測試版輸出檔不支援，請改匯入原廠 BIN。`pronto_gui.py` 是 tkinter 視窗。
 
 ## 機身通訊協定分析
 
