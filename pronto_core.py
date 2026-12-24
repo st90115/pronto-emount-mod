@@ -7,9 +7,11 @@ REC=0x08023232                      # 10 records x4: focal mm, max code, min cod
 NAME_AT=[0x0802343C,0x08023450,0x08023464,0x08023478,0x080233EC,0x080233D8,0x08023400,0x08023414,0x080233C4,0x08023428]
 HOOKS={0x0802142E:'00eb8100',0x08020D64:'b0f5b05f',0x0802143E:'1820',0x08021CE8:'00f0cefc',
  0x08020A10:'2821',0x08020A42:'2821',0x08020ACA:'2821',0x08020A6E:'41f2d071',0x080213C8:'41f2d070',
- 0x08021226:'0a21',0x080219F0:'0246501a',0x08020AF4:'032c',0x08021444:'5020',0x08020D24:'414a921d',0x08021ED8:'08201649',0x080209CE:'1d2870d1',0x08022652:'0446002c',0x08021742:'5220',0x08021766:'2a20',0x080234D5:'ff9f7d5f80070840',0x080209B2:'9df80410',0x08021B82:'9df80100',0x080209C6:'9df80400',0x08020D16:'14232c22',0x08020A18:'8989081a',0x08020A4A:'89890844',0x08020A6A:'bdf81800',0x08021230:'01494881',0x08020C7A:'0420',0x08020C80:'0220',0x08020C26:'0420',0x08020C2C:'0220',0x08020B64:'f8b5b148',0x08022258:'38b50446',0x08021B96:'5f488078',0x08021C16:'40484278',0x08021AAA:'93480068',0x08022EBC:'fef7e8fd',0x0802276C:'10b50121'}
-EXT_AT=APP_END+128          # version>=2: 8 bytes  kick u16, creep u16, 4 reserved
-SIG=b'PRNT'
+ 0x08021226:'0a21',0x080219F0:'0246501a',0x08020AF4:'032c',0x08021444:'5020',0x08020D24:'414a921d',0x08021ED8:'08201649',0x080209CE:'1d2870d1',0x08022652:'0446002c',0x08021742:'5220',0x08021766:'2a20',0x080234D5:'ff9f7d5f80070840',0x080209B2:'9df80410',0x08021B82:'9df80100',0x080209C6:'9df80400',0x08020D16:'14232c22',0x08020A18:'8989081a',0x08020A4A:'89890844',0x08020A6A:'bdf81800',0x08021230:'01494881',0x08020C7A:'0420',0x08020C80:'0220',0x08020C26:'0420',0x08020C2C:'0220',0x08020B64:'f8b5b148',0x08022258:'38b50446',0x08021B96:'5f488078',0x08021C16:'40484278',0x08021AAA:'93480068',0x08022EBC:'fef7e8fd',0x0802276C:'10b50121',0x08020AF8:'00201649',0x08020D02:'fff73dfe'}
+EXT_AT=APP_END+128          # version>=2: 8 bytes  kick u16, creep u16, 2 Fn flag bytes, +6 derivative gain u16 (version>=27)
+KD_RAM=0x2000046C; STOCK_KD=800; KD_MAX=2000   # PID derivative gain, a float constant in RAM; only the PID routine reads it
+SIG=b'PRN2'; SIG_17=b'PRNT'     # header mark: PRNT = versions 17-24.  Version 25 patches two more places; older tools would not undo them and
+                                 # would write a BIN that ignores every Move, so the mark was changed and they refuse the file instead
 BOOT_SLEEP_VAR=0x20001500        # +0/+4 timer A flag/start, +8 own 10 us tick (TIM2 interrupt; the stock zeroes 0x2000044C),
                                  # +12/+16 timer B flag/start.  A: PB8 low and no frame.  B: the same and PA10 (body TXD) low.
 SLEEP_10S=1000000                # 10 us ticks
@@ -18,10 +20,17 @@ RXFLAG=0x200006A0                # receive state (2 = frame received)
 ID07_RAM=0x20000060              # RAM template of message 0x07 (frame at 0x20000051): pl[9..10] lens ID (LE); pl[15..18] = +6..+9
 STOCK_LENSID=0x0001; STOCK_FAM07=[0x1a,0x3c,0x9c,0x79]   # stock 0x07 pl[9..10], pl[15..18]; pl[11..14] are 00 00 00 00
 STOCK_PROTO=0x0108; BAD_PROTO=(0x0C05,0x0C06)  # stock 0x07 pl[2..3] = 08 01; the two bad values take special paths in the body
-PROTO_HDR=452                      # version>=20: header +452 pl[2..3] u16, +454 0x08 pl[13] (version>=21), +455 reserved -> 456 bytes
+PROTO_HDR=452                      # version>=20: header +452 pl[2..3] u16, +454 0x08 pl[13] (version>=21), +455 move-finished time in ms (version>=23) -> 456 bytes
 STOCK_PL13=0xA1                    # stock 0x08 pl[13]; bits 5+6 together make the body demand a 117-byte 0x05 (this firmware sends 105)
 ID07_HDR=420                     # version>=18: header +420 lens ID u16, +422 pl[15..18] 4 bytes, +426 2 reserved -> 428 bytes
-HDR_VER=21
+HDR_VER=29                       # 22: RAM init, name clear, PA1 after wake, Fn during a scan; 23: header +455 = move-finished time (ms);
+                                 # 24: time limit on the wait for the body's TXD after message 0x16 (same header layout as 23)
+                                 # 25: brake when a new target is already reached, Fn state cleared after wake, completion history keeps
+                                 #     the newest 5, record length and lens index checked (same header layout as 23)
+                                 # 26: PID sum cleared when it works against the present error (same header layout as 23)
+                                 # 27: header +134 = PID derivative gain u16 (0 before that = stock 800)
+                                 # 28: slot B formula of the GUI button (64 / exit pupil); 29: 1x first byte up to 32 mm, 0x3B exit pupil x 15.6;
+                                 #     the patches of 28 and 29 are those of 27
 MIN_VER=17                       # tool files older than this were test builds; they are not read any more
 D08_PL=0x20000097; IDX_RAM=0x20000432   # 0x08 RAM template payload (frame 0x20000091); selected lens index
 STOCK_ATYPE=0xEF9C; STOCK_PL15=0x01; STOCK_PL22=0x02   # 0x08 pl[34..35] (EXIF LensType), pl[15]/pl[22] = EXIF LensSpec flags (DT / SAM)
@@ -63,19 +72,19 @@ def to_stock(img):
     return bytes(img)
 
 # ---------- header block at APP_END (456 bytes) ----------
-# +0 'PRNT' +4 ver +5 ev(0=0.3,1=0.5) +6 power save +7 unit/PID flags  +8..+30 exit pupils and option flags (OPT_HDR)
+# +0 'PRN2' ('PRNT' up to version 24) +4 ver +5 ev(0=0.3,1=0.5) +6 power save +7 unit/PID flags  +8..+30 exit pupils and option flags (OPT_HDR)
 # +32 aperture table 16 x (lo,hi,idx,res) -> 128  +128 kick, creep, Fn flags  +136 select apertures
-# +178 history / position flags  +180 per-lens slots  +420 ID07_HDR  +428 D08_HDR  +452 PROTO_HDR
+# +134 derivative gain  +178 history / position flags  +180 per-lens slots  +420 ID07_HDR  +428 D08_HDR  +452 PROTO_HDR
 def parse(raw):
     if raw[:16]!=HDRTXT: raise ValueError('檔頭不是 GFX2CANON_V1.001，不是 PRONTO 韌體')
     img=raw[16:]
     if len(img)<STOCK_LEN-16: raise ValueError('檔案太短')
     base=to_stock(img)
     # hooks must belong to stock or to us
-    ours=img[0x3714:0x3718]==SIG if len(img)>0x3718 else False
+    ours=bytes(img[0x3714:0x3718]) in (SIG,SIG_17) if len(img)>0x3718 else False
     if not ours and not stock_check(img): raise ValueError('不是原廠 V1.03 也不是本工具輸出的檔案（關鍵位址不符）')
     if len(img)==STOCK_LEN-16 and not stock_check(img): raise ValueError('不是原廠 V1.03')
-    p=dict(posfix=False,rechist=False,caps=caps_decode(img[0x34D5:0x34DD]),fnstep=False,fnsnap=False,ver=0,fnmin=img[0x1444],fnauto=False,tol=img[0x0AF4],unit=False,pid=False,kick=1040,creep=650,ev=0.3,stop=False,optfile=False,xpd=None,drivescan=False,dsspeed=True,dsabsorb=True,scanpwm=2500,lensid=STOCK_LENSID,fam07=list(STOCK_FAM07),proto=STOCK_PROTO,pl13=STOCK_PL13,subtype=1,atype=[STOCK_ATYPE]*10,pl15=STOCK_PL15,pl22=STOCK_PL22,lib14=False,fl85=False,ap20=False,fnmax=img[0x143E],s05A=[list(DEF05A) for _ in range(10)],s05B=[list(DEF05B) for _ in range(10)],s28A=[list(DEF28A) for _ in range(10)],s28B=[list(DEF28B) for _ in range(10)],sel=[float(x) for x in STOCK_SEL_F])
+    p=dict(posfix=False,rechist=False,caps=caps_decode(img[0x34D5:0x34DD]),fnstep=False,fnsnap=False,ver=0,fnmin=img[0x1444],fnauto=False,tol=img[0x0AF4],unit=False,pid=False,kick=1040,creep=650,ev=0.3,stop=False,optfile=False,xpd=None,drivescan=False,dsspeed=True,dsabsorb=True,scanpwm=2500,lensid=STOCK_LENSID,fam07=list(STOCK_FAM07),proto=STOCK_PROTO,pl13=STOCK_PL13,donems=0,kd=STOCK_KD,subtype=1,atype=[STOCK_ATYPE]*10,pl15=STOCK_PL15,pl22=STOCK_PL22,lib14=False,fl85=False,ap20=False,fnmax=img[0x143E],s05A=[list(DEF05A) for _ in range(10)],s05B=[list(DEF05B) for _ in range(10)],s28A=[list(DEF28A) for _ in range(10)],s28B=[list(DEF28B) for _ in range(10)],sel=[float(x) for x in STOCK_SEL_F])
     # stock image: slot values are the defaults above; tool files carry their own in the header
     p['focal']=[img[REC-BASE+4*i] for i in range(10)]
     p['maxap']=[img[REC-BASE+4*i+1] for i in range(10)]
@@ -85,6 +94,7 @@ def parse(raw):
     if ours:
         h=img[0x3714:0x3714+128]; v=p['ver']=h[4]
         if v<MIN_VER: raise ValueError('這是舊的測試版工具產生的檔案（標頭版本 %d），已不支援。請改匯入原廠 BIN；之前儲存的設定檔 .json 仍可讀取。'%v)
+        if v>HDR_VER: raise ValueError('這個檔案是較新的工具（版本 %d）產生的，本工具是版本 %d，無法正確還原。請用新版工具開啟。'%(v,HDR_VER))
         p['ev']=0.5 if h[5]==1 else 0.3; p['stop']=bool(h[6]&1); p['unit']=bool(h[7]&1); p['pid']=bool(h[7]&2)
         ex=img[0x3714+128:0x3714+136]; p['kick'],p['creep']=struct.unpack('<HH',ex[:4])
         p['fnauto']=bool(ex[4]&1); p['fnsnap']=bool(ex[5]&1); p['fnstep']=bool(ex[5]&2)
@@ -102,6 +112,8 @@ def parse(raw):
             p['lib14']=bool(fl&1); p['fl85']=bool(fl&2); p['ap20']=bool(fl&4)
         if v>=20: p['proto']=struct.unpack('<H',img[0x3714+PROTO_HDR:0x3714+PROTO_HDR+2])[0]
         if v>=21: p['pl13']=img[0x3714+PROTO_HDR+2]
+        if v>=23: p['donems']=img[0x3714+PROTO_HDR+3]
+        if v>=27: p['kd']=struct.unpack('<H',ex[6:8])[0]
     if p['optfile']: p['caps']=[i for i in p['caps'] if i not in OPT_IDS]
     if p['drivescan']: p['caps']=[i for i in p['caps'] if i not in DS_IDS]
     if p['xpd'] is None: p['xpd']=[auto_xpd(f) for f in p['focal']]
@@ -113,6 +125,8 @@ def validate(p):
     def need(c,m):
         if not c: raise ValueError(m)
     need(0<=p['tol']<=50,'到位容許必須是 0–50 的整數（感測器單位，原廠 3）')
+    need(isinstance(p.get('donems'),int) and 0<=p['donems']<=100,'完成回報時間必須是 0–100 ms 的整數（0 = 原廠方式）')
+    need(isinstance(p.get('kd'),int) and 0<=p['kd']<=KD_MAX,'PID 微分增益必須是 0–%d 的整數（原廠 %d）'%(KD_MAX,STOCK_KD))
     need(0<=p['kick']<=5040 and 0<=p['creep']<=5040,'起步推力與維持推力必須在 0–5040 之間（PWM 比較值，上限 5040）')
     need(p['ev'] in (0.3,0.5),'刻度只能選 1/3 或 1/2 檔')
     need(0x08<=p['fnmax']<=0x50,'Fn 開機最大光圈碼必須在 0x08 (f/1.0) 到 0x50 (f/22.6) 之間')
@@ -153,13 +167,18 @@ def validate(p):
 
 OPT_IDS=[0x3A,0x3B,0x3D]
 DS_IDS=[0x1F,0x3C]                 # Scan and Drive records in message 0x04
-DS_VAR=0x20001300                  # RAM state for Drive / Scan
+DS_VAR=0x20001300                  # RAM state for Drive / Scan (24 bytes, cleared by the lens init; +18 = 0x05 pl[62] of the previous frame)
+AFMF_RAM=0x200001F2                # 0x05 pl[62] in the RAM template: 1 = AF, 3 = MF (set by the Fn key)
+DONE_VAR=0x20001320                # move-finished check: +0 last tick, +4 ticks in place, +8 / +10 reference position / ADC value
+NAME_RAM=0x200002A7; NAME_LEN=64   # 0x3F pl[1..64] in the RAM template: lens name
 SCAN_RUNUP=5                       # sensor units beyond each end of a scan window
 OPT_HDR=8                    # version>=15, header +8..+28 (unused since v9): 10 x u16 exit pupil (0.1 mm), flags (bit0 = 0x3D/0x3A/0x3B on)
 OPT_BUF=0x20001000           # RAM: 500-byte transmit frame + request bytes (stack ends at 0x20000D50)
+PUPIL_COUNTS=1000/64.0       # 0x3B type 0 counts per mm of exit pupil (15.6), the scale that goes with 0x05 slot B = 64 / mm: slot B x type 0 is
+                             # 980-1014 on Sony's FE 55/1.8 and E 55-210 (15.5 and 15.75 counts/mm).  Version 28 and the EA9 generator: 15.
 def auto_xpd(focal):
     """EA9 updater default exit pupil (mm) for a focal length; 35 mm = 650 counts, calibrated on an A7M3."""
-    if focal==35: return 43.3
+    if focal==35: return 41.6
     for lim,x in ((30,30.0),(35,35.0),(40,40.0),(50,45.0),(60,50.0)):
         if focal<=lim: return x
     return 60.0
@@ -176,13 +195,13 @@ def _dist_code(x_um,focal_mm10):
     return min(max(384+log2_q6(f_mm*(f_um+x_um)//x_um)-638,0),0x700)
 def optical_file(focal,maxc,minc,xpd,travel_mm=5.0):
     """LF optical file served by 0x3B (E-mount-protocol-RE msg_0x3B; layout as the EA9 / Yongnuo files).
-    Aperture axis: wide open, the lens's minimum aperture, the 2645 end marker.  Type 0 = exit pupil x 15
+    Aperture axis: wide open, the lens's minimum aperture, the 2645 end marker.  Type 0 = exit pupil x PUPIL_COUNTS
     (infinity) and (+ travel) at the closest focus; type 1/2 column 0 = the effective f-number."""
     NF=8; lmax=32*(maxc-8); lmin=32*(minc-8)
     YT1=(382,440,528,645,803,1008); YT2=(382,384,397,426,473,541)
     sh1=[(v-YT1[0])/(YT1[5]-YT1[0]) for v in YT1]; sh2=[(v-YT2[0])/(YT1[5]-YT2[0]) for v in YT2]
     rise=512*math.log2(6-0.06*min(max(focal,30),70))
-    t0i=[round(xpd*15)]*6; t0n=[round((xpd+travel_mm)*15)]*6
+    t0i=[round(xpd*PUPIL_COUNTS)]*6; t0n=[round((xpd+travel_mm)*PUPIL_COUNTS)]*6
     t1=[round(lmax+rise*s) for s in sh1]; t2=[round(lmax+rise*s) for s in sh2]
     t1m=[max(lmin,v) for v in t1]; t2m=[max(lmin,v) for v in t2]
     blk=lambda n,i: struct.pack('<5H',1,2,0,0,NF-1)+struct.pack('<12H',*n,*i)
@@ -200,12 +219,13 @@ def bcd_ap(code,ev=0.3):
     f=code_to_f(code); n=min(nominal(ev),key=lambda v:abs(math.log2(f/v)))
     t=('%g'%n); d=t.replace('.','') if '.' in t else (t+'0' if len(t)==1 else t)
     return int(d[:2],16)
-def slotb_from_pupil(xpd_mm,focal_mm):
-    """0x05 slot B type-0 row, flat curve: value/256 = pupil magnification p = exit-pupil distance / focal length
-    (E-mount-protocol-RE optical_data.md 3, 5.1).  e = 2 for p < 2, e = 1 for p < 4, e = 0 above; bit 7 clear."""
-    p=xpd_mm/float(focal_mm)
+def slotb_from_pupil(xpd_mm):
+    """0x05 slot B type-0 row, flat curve: value/256 = 64 / exit-pupil distance (mm).  The focal length is not part of it:
+    the A7 IV turns the value back into mm as 0x4000 / value (E-mount-protocol-RE optical_data.md 3.5), and slot B times the
+    0x3B exit pupil is constant from centre to edge of a lens.  Up to version 27 this used exit pupil / focal length (their 5.1).
+    First byte 2x (exponent 2) above 32 mm, 1x from 32 mm down to 16 mm, 0x below; bit 7 clear (type 0)."""
     for e in (2,1,0):
-        v0=int(round(p*256*(1<<e)))
+        v0=int(round((16384<<e)/float(xpd_mm)))
         if v0<=0x7FF: return [(e<<4)|(v0>>8),v0&0xFF,0,0,0,0]
     return [0x07,0xFF,0,0,0,0]
 def caps_decode(b8): return [n+1 for n in range(64) if b8[n//8]>>(n%8)&1]
@@ -252,7 +272,7 @@ def build(raw,p):
     tbl+=struct.pack('<HHBB',1,0,0,0)*(16-len(ents))
     hdr=SIG+bytes([HDR_VER,1 if p['ev']==0.5 else 0,7 if p['stop'] else 0,(1 if p['unit'] else 0)|(2 if p['pid'] else 0)])+bytes(6)+bytes(5)+b'\0'+bytes(10)+b'\0\0'+tbl
     assert len(hdr)==128
-    hdr+=struct.pack('<HHBBBB',p['kick'],p['creep'],1 if p['fnauto'] else 0,(1 if p['fnsnap'] else 0)|(2 if p['fnstep'] else 0),0,0)+struct.pack('<10H',*[int(round(f*100)) for f in sel_values(p)])+struct.pack('<10H',*[int(round(av_of(f))) for f in sel_values(p)])+struct.pack('<hBB',0,(1 if p['rechist'] else 0)|(2 if p['posfix'] else 0),0)
+    hdr+=struct.pack('<HHBBH',p['kick'],p['creep'],1 if p['fnauto'] else 0,(1 if p['fnsnap'] else 0)|(2 if p['fnstep'] else 0),p['kd'])+struct.pack('<10H',*[int(round(f*100)) for f in sel_values(p)])+struct.pack('<10H',*[int(round(av_of(f))) for f in sel_values(p)])+struct.pack('<hBB',0,(1 if p['rechist'] else 0)|(2 if p['posfix'] else 0),0)
     hdr+=b''.join(bytes(p['s05A'][i])+bytes(p['s05B'][i])+bytes(p['s28A'][i])+bytes(p['s28B'][i]) for i in range(10))
     assert len(hdr)==420
     hdr=hdr[:OPT_HDR]+struct.pack('<10H',*[int(round(x*10)) for x in p['xpd']])+bytes([(1 if p['optfile'] else 0)|(2 if p['drivescan'] else 0)|(0 if p.get('dsspeed',True) else 4)|(0 if p.get('dsabsorb',True) else 8)])+struct.pack('<H',p['scanpwm'])+hdr[OPT_HDR+23:]
@@ -261,7 +281,7 @@ def build(raw,p):
     assert len(hdr)==428
     hdr+=struct.pack('<10H',*p['atype'])+bytes([p['pl15'],p['pl22'],0x80|(1 if p['lib14'] else 0)|(2 if p['fl85'] else 0)|(4 if p['ap20'] else 0),0])
     assert len(hdr)==452
-    hdr+=struct.pack('<HBB',p['proto'],p['pl13'],0)
+    hdr+=struct.pack('<HBB',p['proto'],p['pl13'],p['donems'])
     assert len(hdr)==456
     cur=APP_END; out=[(cur,hdr)]; cur+=len(hdr)
     def place(b):
@@ -277,7 +297,8 @@ def build(raw,p):
     # (1) slot A / slot B init copy (after index known, r0=record base+..., r1=index)
     d08=p['atype']!=[STOCK_ATYPE]*10 or p['pl15']!=STOCK_PL15 or p['pl22']!=STOCK_PL22 or p['lib14'] or p['fl85'] or p['ap20']
     if d08: a_t08=place(b''.join(struct.pack('<HBB',p['atype'][i],bcd_ap(p['maxap'][i],p['ev']),0) for i in range(10)))
-    s="add.w r0,r0,r1,lsl #2\nadd.w r1,r1,r1,lsl #1\nlsls r1,r1,#3\n"+ld('r2',SLOT_AT)+"add r2,r2,r1\n"
+    # (26) the index comes from the last flash record without a check: above 9 use 6 (the stock default) and look the lens up again
+    s="cmp r1,#9\nbls idxok\n"+ld('r2',IDX_RAM)+"movs r1,#6\nstrb r1,[r2]\nb.w 0x0802140C\nidxok:\nadd.w r0,r0,r1,lsl #2\nadd.w r1,r1,r1,lsl #1\nlsls r1,r1,#3\n"+ld('r2',SLOT_AT)+"add r2,r2,r1\n"
     for k,dest in enumerate((0x200001D4,0x20000268)):
         s+=ld('r12',dest)
         for i in range(12): s+="ldrb r3,[r2,#%d]\nstrb r3,[r12,#%d]\n"%(12*k+i,i)
@@ -305,6 +326,14 @@ def build(raw,p):
         for a in (SUB09_RAM,SUB05_RAM): s+=ld('r2',a)+'ldrb r3,[r2]\nbic r3,r3,#3\norr r3,r3,#%d\nstrb r3,[r2]\n'%p['subtype']
     if p['stop']:
         s+=ld('r2',BOOT_SLEEP_VAR)+"movs r3,#0\nstr r3,[r2]\nstr r3,[r2,#12]\n"
+        # the stock init copies the name without clearing the rest: after a STOP wake a longer old name would stay behind it
+        s+=ld('r2',NAME_RAM)+"movs r1,#%d\nnclr:\nstrb r3,[r2],#1\nsubs r1,r1,#1\nbne nclr\n"%NAME_LEN
+    if p['drivescan']:
+        # RAM above the stock variables is undefined at power-up: clear the Drive / Scan state
+        s+=ld('r2',DS_VAR)+"movs r3,#0\n"+''.join("str r3,[r2,#%d]\n"%(4*k) for k in range(6))
+    if p['donems']: s+=ld('r2',DONE_VAR)+"movs r3,#0\nstr r3,[r2]\nstr r3,[r2,#4]\nstr r3,[r2,#8]\n"
+    # (29) PID derivative gain: overwrite the RAM constant before the motor can run (boot and every wake come through here)
+    if p['kd']!=STOCK_KD: s+=ld('r2',KD_RAM)+ld('r3',struct.unpack('<I',struct.pack('<f',float(p['kd'])))[0])+"str r3,[r2]\n"
     s+="b.w 0x08021432\n"
     a_p2=place(asm(s,cur))
     img[off(0x0802142E):off(0x0802142E)+4]=asm("b.w 0x%08x"%a_p2,0x0802142E)
@@ -334,12 +363,26 @@ def build(raw,p):
     # (5) PID: zero error cut-off + minimum thrust -- flag bit1
     if p['pid']:
         e=ld('r2',EXT_AT)
-        w=("push {r4,r5,r6,lr}\nmov r4,r0\nmov r5,r1\n"+ld('r2',0x2000047C)+"ldr r6,[r2]\nmov r2,r4\nsubs r0,r2,r5\nbl 0x080219F4\n"
+        w=("push {r4,r5,r6,lr}\nmov r4,r0\nmov r5,r1\n"+ld('r2',0x2000047C)+"ldr r6,[r2]\n"
+           "subs r0,r4,r5\nldr r1,[r2,#-4]\neors r1,r0\nbpl same\nmovs r1,#0\nstr r1,[r2,#-4]\nsame:\n"      # (28), see below
+           "mov r2,r4\nsubs r0,r2,r5\nbl 0x080219F4\n"
            "subs r1,r4,r5\nbeq zero\nbgt pos\ncmp r0,#0\nbge done\n"+e+"lsls r1,r6,#1\nbne nb\nldrh r3,[r2,#0]\nb nc\nnb:\nldrh r3,[r2,#2]\nnc:\nrsbs r3,r3,#0\ncmp r0,r3\nble done\nmov r0,r3\nb done\n"
            "pos:\ncmp r0,#0\nble done\n"+e+"lsls r1,r6,#1\nbne pb\nldrh r3,[r2,#0]\nb pc2\npb:\nldrh r3,[r2,#2]\npc2:\ncmp r0,r3\nbge done\nmov r0,r3\nb done\n"
            "zero:\nmovs r0,#0\n"+ld('r2',0x20000478)+"str r0,[r2]\n"+ld('r2',0x2000047C)+"str r0,[r2]\ndone:\npop {r4,r5,r6,pc}\n")
-        a_w=place(asm(w,cur))
-        img[off(0x080219F0):off(0x080219F0)+4]=asm("b.w 0x%08x"%a_w,0x080219F0)
+    # (28) PID sum (0x20000478, float): the stock code clears it only when it brakes.  A long move fills it, and a sum left over from the
+    #      way there then pushes the lens past the target, or against a new target on the other side, until the 100 ms test ends the move
+    #      in the wrong place.  Clear it whenever its sign is against the present error (position - target); done in the wrapper above too.
+    else:
+        w=("subs r2,r0,r1\n"+ld('r3',0x20000478)+"ldr.w r12,[r3]\neors.w r12,r12,r2\nbpl same\nmovs r2,#0\nstr r2,[r3]\nsame:\n"
+           "mov r2,r0\nsubs r0,r2,r1\nb.w 0x080219F4\n")
+    a_w=place(asm(w,cur))
+    img[off(0x080219F0):off(0x080219F0)+4]=asm("b.w 0x%08x"%a_w,0x080219F0)
+    # completion history (one 'ID b' pair per finished record in 0x06), 5 entries: when it is full the oldest one is dropped, so
+    # the newest command (a Stop above all) is always answered.  r1 = ID, r3 = 0x200006C4 (kept); uses r0, r2
+    if p['rechist']:
+        ah=("adds r0,r3,#3\nldrb r2,[r3,#8]\ncmp r2,#5\nblo free\n"+"".join("ldrb r2,[r0,#%d]\nstrb r2,[r0,#%d]\n"%(k+1,k) for k in range(4))+
+            "strb r1,[r0,#4]\nbx lr\nfree:\nstrb r1,[r0,r2]\nadds r2,#1\nstrb r2,[r3,#8]\nbx lr\n")
+        a_ah=place(asm(ah,cur))
     # (16) Drive (0x3C) and Scan (0x1F) records in message 0x04 (E-mount-protocol-RE autofocus.md 3.3, 3.4, 4.2, 4.3)
     a_cancel=None
     if p['drivescan']:
@@ -350,7 +393,7 @@ def build(raw,p):
              "rclamp:\n"+ld('r1',V)+"ldrb r0,[r1,#16]\ncmp r0,#0\nbeq.w rc9\nldr r0,[r1,#12]\n"+ld('r2',CL)+"str r0,[r2]\nmovs r0,#0\nstrb r0,[r1,#16]\nrc9:\nbx lr\n"
              "cancel:\npush {r0-r3,lr}\n"+ld('r1',V)+"ldrb r2,[r1]\ncmp r2,#1\nbne ksc\ncmp r0,#0x3c\nbeq kdr\ncmp r0,#0x1f\nbne k1\n"
              "kdr:\nldrb r3,[r1,#1]\nstrb r3,[r1,#3]\nmovs r3,#1\nstrb r3,[r1,#2]\nb k1\n"
-             "ksc:\ncmp r2,#2\nblt k1\ncmp r0,#0x3c\nbne k1\n"+ld('r3',ST)+"ldrb r2,[r3,#8]\ncmp r2,#5\nbhs k1\nadds r0,r2,#1\nstrb r0,[r3,#8]\nadds r0,r3,#3\nmovs r12,#0x1f\nstrb.w r12,[r0,r2]\nmovs r0,#1\nstrb r0,[r3,#2]\n"
+             "ksc:\ncmp r2,#2\nblt k1\ncmp r0,#0x3c\nbne k1\n"+ld('r3',ST)+"movs r1,#0x1f\nbl 0x%08x\nmovs r0,#1\nstrb r0,[r3,#2]\n"%a_ah+ld('r1',V)+
              "k1:\nmovs r0,#0\nstrb r0,[r1]\nstrb r0,[r1,#6]\nstrb r0,[r1,#7]\n"+ld('r2',PH)+"strb r0,[r2]\nbl rclamp\npop {r0-r3,pc}\n"
              "dclamp:\n"+("" if p.get('dsspeed',True) else "bx lr\n")+"push {r1-r3,lr}\ncmp r0,#0\nit lt\nrsblt r0,r0,#0\nmovw r1,#%d\nmuls r0,r1,r0\nlsrs r0,r0,#7\naddw r0,r0,#%d\nmovw r1,#5040\ncmp r0,r1\nit gt\nmovgt r0,r1\ncmp r0,#300\nit lt\nmovlt r0,#300\n"%(p['scanpwm'],p['scanpwm']//2)+
              ld('r1',V)+"ldrb r2,[r1,#16]\ncmp r2,#0\nbne sv\n"+ld('r3',CL)+"ldr r2,[r3]\nstr r2,[r1,#12]\nmovs r2,#1\nstrb r2,[r1,#16]\nsv:\n"+ld('r3',CL)+"str r0,[r3]\npop {r1-r3,pc}\n")
@@ -382,7 +425,14 @@ def build(raw,p):
         a_rec=place(asm(rec,cur))
         img[off(0x080209C6):off(0x080209C6)+4]=asm("b.w 0x%08x"%a_rec,0x080209C6)
         # per-frame state machine, run at the start of the 0x06 build (0x08021B96)
-        fr=("push {r4-r7,lr}\n"+ld('r4',V)+ld('r5',ST)+"ldrb r0,[r4]\ncmp r0,#2\nbeq s1\ncmp r0,#3\nbeq s2\ncmp r0,#1\nbne ph\n"
+        # Fn pressed (0x05 pl[62] turns into 3 = MF): end a running Drive / Scan and report it as finished, so that it does
+        # not go on after the Fn move and the body is not left waiting (Scan: 10 30 00 or 30 00, then 1F 00; Drive: 3C p)
+        fn=(ld('r0',AFMF_RAM)+"ldrb r0,[r0]\nldrb r1,[r4,#18]\nstrb r0,[r4,#18]\ncmp r0,#3\nbne nofn\ncmp r1,#3\nbeq nofn\n"
+            "ldrb r0,[r4]\ncmp r0,#0\nbeq nofn\ncmp r0,#1\nbne fnsc\nldrb r1,[r4,#1]\nstrb r1,[r4,#3]\nmovs r1,#1\nstrb r1,[r4,#2]\nb fnend\n"
+            "fnsc:\nldrb r1,[r4,#6]\nadds r2,r4,#20\ncmp r0,#2\nbne fnsw\nmovs r3,#0x10\nstrb r3,[r2,r1]\nadds r1,#1\n"
+            "fnsw:\nmovs r3,#0x30\nstrb r3,[r2,r1]\nadds r1,#1\nmovs r3,#0xff\nstrb r3,[r2,r1]\nadds r1,#1\nstrb r1,[r4,#6]\n"
+            "fnend:\nmovs r3,#0\nstrb r3,[r4]\nbl 0x%08x\nnofn:\n"%A_RC)
+        fr=("push {r4-r7,lr}\n"+ld('r4',V)+ld('r5',ST)+fn+"ldrb r0,[r4]\ncmp r0,#2\nbeq s1\ncmp r0,#3\nbeq s2\ncmp r0,#1\nbne ph\n"
             "bl arr\ncmp r0,#0\nbeq.w ph\nldrb r1,[r4,#1]\nstrb r1,[r4,#3]\nmovs r1,#1\nstrb r1,[r4,#2]\nmovs r1,#0\nstrb r1,[r4]\nldrb r2,[r5,#8]\ncmp r2,#0\nbne.w q1\nstrb r1,[r5,#2]\nq1:\nbl 0x%08x\nb ph\n"%A_RC+
             "s1:\nbl arr\ncmp r0,#0\nbeq.w ph\nmovs r0,#0\nldrb r2,[r5,#8]\ncmp r2,#0\nbne.w q2\nstrb r0,[r5,#2]\nq2:\n"+ld('r1',CL)+"ldr r0,[r1]\nstr r0,[r4,#12]\nmovs r0,#1\nstrb r0,[r4,#16]\nmovw r0,#%d\nstr r0,[r1]\n"%p['scanpwm']+
             "ldrh r2,[r4,#8]\nstrh r2,[r5,#0x10]\nldrh r0,[r5,#0xc]\nmovs r1,#0\ncmp r2,r0\nbeq g\nmov.w r1,#2\nbgt g\nmovs r1,#4\ng:\nstrb r1,[r5]\n"
@@ -391,7 +441,7 @@ def build(raw,p):
             "ldrb r1,[r4,#6]\nadds r2,r4,#20\nmovs r0,#0x30\nstrb r0,[r2,r1]\nadds r1,#1\nmovs r0,#0xff\nstrb r0,[r2,r1]\nadds r1,#1\nstrb r1,[r4,#6]\nmovs r0,#0\nstrb r0,[r4]\n"
             "ph:\nldrb r1,[r4,#6]\ncmp r1,#0\nbeq.w ev\nldrb r0,[r4,#20]\nldrb r2,[r4,#21]\nstrb r2,[r4,#20]\nldrb r2,[r4,#22]\nstrb r2,[r4,#21]\nldrb r2,[r4,#23]\nstrb r2,[r4,#22]\n"
             "subs r1,#1\nstrb r1,[r4,#6]\ncmp r0,#0xff\nbne wp\nmovs r0,#6\nstrb r0,[r4,#7]\nmovs r0,#0\nwp:\n"+ld('r2',PH)+"strb r0,[r2]\n"
-            "ev:\nldrb r0,[r4,#7]\ncmp r0,#0\nbeq.w done\nsubs r0,#1\nstrb r0,[r4,#7]\ncmp r0,#0\nbne.w done\nldrb r1,[r5,#8]\ncmp r1,#5\nbhs done\nadds r2,r1,#1\nstrb r2,[r5,#8]\nadds r2,r5,#3\nmovs r0,#0x1f\nstrb r0,[r2,r1]\nmovs r0,#1\nstrb r0,[r5,#2]\n"
+            "ev:\nldrb r0,[r4,#7]\ncmp r0,#0\nbeq.w done\nsubs r0,#1\nstrb r0,[r4,#7]\ncmp r0,#0\nbne.w done\nmov r3,r5\nmovs r1,#0x1f\nbl 0x%08x\nmovs r0,#1\nstrb r0,[r5,#2]\n"%a_ah+
             "done:\npop {r4-r7,pc}\n"
             "arr:\n"+ld('r0',MV)+"ldrb r0,[r0]\ncmp r0,#0\nbne.w a0\nldrb r0,[r5,#2]\ncmp r0,#1\nbne a0\nbx lr\na0:\nmovs r0,#0\nbx lr\n")
         a_fr=place(asm(fr,cur))
@@ -446,11 +496,19 @@ def build(raw,p):
         a_b=place(asm(b,cur))
         img[off(0x08022258):off(0x08022258)+4]=asm("b.w 0x%08x"%a_b,0x08022258)
     # (13) record history fix: remember only Stop/Move tags (the ones the stock reply builder can answer),
-    #      and never more than 5 entries (the stock code overwrote its own counter and then memory)
+    #      and never more than the newest 5 (the stock code overwrote its own counter and then memory)
     if p['rechist']:
-        rh=("ldrb.w r1,[sp,#4]\n"+ld('r3',0x200006C4)+"cmp r1,#0x1c\nbeq rec\ncmp r1,#0x1d\nbne skip\nrec:\nldrb r2,[r3,#8]\ncmp r2,#5\nbhs skip\nadds r0,r2,#1\nstrb r0,[r3,#8]\nadds r0,r3,#3\nstrb r1,[r0,r2]\nskip:\nb.w 0x080209C6\n")
+        rh="ldrb.w r1,[sp,#4]\n"+ld('r3',0x200006C4)+"cmp r1,#0x1c\nbeq rec\ncmp r1,#0x1d\nbne skip\nrec:\nbl 0x%08x\nskip:\nb.w 0x080209C6\n"%a_ah
         a_rh=place(asm(rh,cur))
         img[off(0x080209B2):off(0x080209B2)+4]=asm("b.w 0x%08x"%a_rh,0x080209B2)
+    # (24) a new target within the arrival tolerance ends the move, but the stock code only clears the motor state: the motor output
+    #      stays as it was (a running motor keeps pushing, and nothing checks for a stall any more).  Brake first, as Stop does.
+    br="bl 0x0802212C\nmovs r0,#0\n"+ld('r1',0x200006C4)+"b.w 0x08020AFC\n"
+    a_br=place(asm(br,cur)); img[off(0x08020AF8):off(0x08020AF8)+4]=asm("b.w 0x%08x"%a_br,0x08020AF8)
+    # (25) message 0x04: the records (r0 bytes from 0x200005B3) are copied into a 24-byte stack buffer without a length check, and
+    #      behind a 0x2F record (3 bytes) r0 - 3 bytes are copied, which wraps around below 3.  At most 24; nothing behind 0x2F = no command.
+    ln=ld('r1',0x200005B3)+"ldrb r1,[r1]\ncmp r1,#0x2f\nbne lim\ncmp r0,#3\nbls none\nlim:\ncmp r0,#24\nit hi\nmovhi r0,#24\nb.w 0x08020980\nnone:\nbx lr\n"
+    a_ln=place(asm(ln,cur)); img[off(0x08020D02):off(0x08020D02)+4]=asm("bl 0x%08x"%a_ln,0x08020D02)
     # (14) position report fix: 0x06 pl[20..21] ('focus position now') = the reported position, pl[6] bit 4 ('position valid') set
     if p['posfix']:
         pf=("strb r0,[r1,#0x1a]\nldrb.w r0,[sp,#1]\nstrb r0,[r1,#9]\nstrb r0,[r1,#0x1b]\nmovs r2,#0x10\nstrb r2,[r1,#0xc]\nb.w 0x08021B88\n")
@@ -470,11 +528,15 @@ def build(raw,p):
         #          body's first CS-high (PB8) wakes the STOP loop, exactly where the stock firmware would have gone on.
         #        handshake states (1-4 and others): B >= 10 s, or A >= 60 s (a live body never pauses that long here).
         #        state 5 (running): B >= 60 s only; a pause with the body's UART still on (PA10 high) never sleeps.
-        #        states 8 and 0x0A (the 0x16 shutdown path): never; the stock code there has its own way to STOP.
+        #        state 8 (0x16 answered): the stock code (0x08021C72) switches the UART off and then waits for the body's TXD to
+        #          go low, high and low again, with no time limit: if the body does it differently or the firmware misses an
+        #          edge, the MCU stays awake until the next power-on.  The same steps are done here, plus a limit: 10 s with
+        #          PB8 low in that wait also leads to STOP.  PB8 high while waiting for TXD high = the body is back (as stock).
+        #        state 0x0A (parking before 0x16 is answered, 3 s at most): like the handshake states.
         #      Before STOP the motor is stopped and its motion state cleared; PB8 high wakes it and state 0 handshakes.
         V=BOOT_SLEEP_VAR
         clr=(("movs r0,#0\nbl 0x%08x\n"%a_cancel) if a_cancel else "")+("bl 0x0802212C\nmovs r0,#0\n"+ld('r1',0x20000452)+"strb r0,[r1]\n"+ld('r1',0x200006C4)+"strb r0,[r1]\n"+ld('r1',0x2000021E)+"strb r0,[r1]\n"+ld('r1',0x200006D4)+"strh r0,[r1]\n")
-        wd=("push {r4,lr}\n"+ld('r4',V)+ld('r0',0x20000451)+"ldrb r3,[r0]\ncmp r3,#8\nbeq reset\ncmp r3,#0x0a\nbeq reset\n"
+        wd=("push {r4,lr}\n"+ld('r4',V)+ld('r0',0x20000451)+"ldrb r3,[r0]\ncmp r3,#8\nbeq.w off\n"
             +ld('r0',0x42408220)+"ldr r0,[r0]\ncmp r0,#0\nbne reset\n"+ld('r0',RXFLAG)+"ldrb r0,[r0]\ncmp r0,#0\nbne reset\n"
             "ldr r1,[r4,#8]\n"
             "ldr r2,[r4]\ncmp r2,#0\nbne arun\nmovs r2,#1\nstr r2,[r4]\nstr r1,[r4,#4]\n"
@@ -487,12 +549,46 @@ def build(raw,p):
             "nh:\n"+ld('r0',SLEEP_10S)+"cmp r12,r0\nbhs slp\n"+ld('r0',SLEEP_60S)+"cmp r2,r0\nbhs slp\nb done\n"
             "slp:\n"+clr+"bl 0x%08x\n"%a_st+
             "reset:\nmovs r2,#0\nstr r2,[r4]\nstr r2,[r4,#12]\n"
-            "done:\npop {r4,lr}\nb.w 0x08021A90\n")
+            "done:\npop {r4,lr}\nb.w 0x08021A90\n"
+            # state 8: stock 0x08021C72..0x08021CE8 with a time limit.  r4 = V, r2 = tick of the last PB8 high, r3 = next TXD level
+            "off:\nmovs r0,#0\n"+ld('r1',0x2000044C)+"str r0,[r1]\no1:\nldr r0,[r1]\ncmp r0,#12\nbls o1\n"
+            "movs r1,#0\n"+ld('r0',0x40011000)+"bl 0x08022BE8\nbl 0x08022184\nmovs r0,#0\n"+ld('r1',0x424002A4)+"str r0,[r1]\n"
+            "ldr r2,[r4,#8]\nmovs r3,#0\n"
+            "o2:\n"+ld('r1',0x42408220)+"ldr r0,[r1]\ncmp r0,#0\nbeq o3\nldr r2,[r4,#8]\ncmp r3,#1\nbeq back\n"
+            "o3:\n"+ld('r1',0x42400228)+"ldr r0,[r1]\nand r1,r3,#1\ncmp r0,r1\nbne o4\nadds r3,#1\ncmp r3,#3\nbeq o5\nb o2\n"
+            "o4:\nldr r0,[r4,#8]\nsubs r0,r0,r2\n"+ld('r1',SLEEP_10S)+"cmp r0,r1\nblo o2\n"
+            "o5:\nmovs r0,#0\n"+ld('r1',0x2000044C)+"str r0,[r1]\no6:\nldr r0,[r1]\ncmp r0,#200\nbls o6\nbl 0x%08x\nb reset\n"%a_st+
+            "back:\nmovs r0,#0\n"+ld('r1',0x20000451)+"strb r0,[r1]\n"+ld('r0',0x0017799C)+ld('r1',0x20000480)+"str r0,[r1]\nb reset\n")
         a_wd=place(asm(wd,cur))
         img[off(0x08022EBC):off(0x08022EBC)+4]=asm("bl 0x%08x"%a_wd,0x08022EBC)
         tk=ld('r1',V)+"ldr r0,[r1,#8]\nadds r0,#1\nstr r0,[r1,#8]\npush {r4,lr}\nmovs r1,#1\nb.w 0x08022770\n"
         a_tk=place(asm(tk,cur))
         img[off(0x0802276C):off(0x0802276C)+4]=asm("b.w 0x%08x"%a_tk,0x0802276C)
+    # (23) move finished: the stock firmware has no "target reached" test, it only compares the ADC value every 100 ms, so a
+    #      move is reported 100 or 200 ms after its start even when it took 10 ms.  Here a running move (motor state 3) ends
+    #      once the position has stayed within the arrival tolerance and at rest for N ms.  The stock test keeps running next
+    #      to it and still ends moves that stall or never settle, so this can only make the report earlier.
+    #        tolerance: the GUI value, or half an ADC step where one ADC count is more than one position unit (near and far end)
+    #        at rest: within 1 position unit or 1 ADC count of where the timer started
+    #        targets at the two ends are left to the stock end-of-travel test, which is immediate and sets the end flags
+    #      Direction = 0 makes the stock state machine (0x08021D5A) finish the move in the same pass of the main loop.
+    if p['donems']:
+        UDIV_R0_R0_R2=".short 0xfbb0,0xf0f2\n"        # keystone's default Thumb target does not know UDIV
+        dn=("push {r4-r6,lr}\n"+ld('r0',0x20000452)+"ldrb r0,[r0]\ncmp r0,#3\nbne.w out\n"+ld('r4',0x200006C4)+"ldrb r0,[r4]\ncmp r0,#0\nbeq.w out\n"
+            "ldrh r1,[r4,#0x10]\ncmp r1,#1\nbls.w out\n"+ld('r0',0x20000460)+"ldrh r0,[r0]\nsubs r0,#1\ncmp r1,r0\nbhs.w out\n"
+            # ticks since the last pass; 0x2000043C restarts from 0 at every move start and every 100 ms
+            +ld('r5',DONE_VAR)+ld('r0',0x2000043C)+"ldr r0,[r0]\nldr r2,[r5]\nstr r0,[r5]\ncmp r0,r2\nit hs\nsubhs r0,r0,r2\nldr r3,[r5,#4]\nadds r3,r3,r0\n"
+            # r12 = tolerance: max(GUI value, ceil(5 / ADC counts per 10 units)) where that is below 10 counts
+            "mov.w r12,#%d\n"%p['tol']+"add.w r0,r1,#9\nmovs r2,#10\n"+UDIV_R0_R0_R2+"add.w r0,r0,r0,lsl #1\n"+ld('r2',0x200002EE)+"ldrh.w r2,[r2,r0,lsl #1]\n"
+            "cmp r2,#10\nbhs tl\ncbz r2,tl\nadds r0,r2,#4\n"+UDIV_R0_R0_R2+"cmp r0,r12\nit hi\nmovhi r12,r0\n"
+            "tl:\nldrh r2,[r4,#0xc]\nsubs r0,r2,r1\nit mi\nrsbmi r0,r0,#0\ncmp r0,r12\nbhi restart\n"
+            "ldrh r0,[r5,#8]\nsubs r0,r2,r0\nadds r0,#1\ncmp r0,#2\nbls still\n"
+            "ldrh r0,[r4,#0x12]\nldrh r6,[r5,#10]\nsubs r0,r0,r6\nadds r0,#1\ncmp r0,#2\nbls still\n"
+            "restart:\nstrh r2,[r5,#8]\nldrh r0,[r4,#0x12]\nstrh r0,[r5,#10]\nmovs r3,#0\nb keep\n"
+            "still:\nmovw r0,#%d\ncmp r3,r0\nblo keep\nbl 0x0802212C\nmovs r3,#0\nstrb r3,[r4]\n"%(p['donems']*100)+
+            "keep:\nstr r3,[r5,#4]\nout:\npop {r4-r6,lr}\nb.w 0x%08x\n"%(a_wd if p['stop'] else 0x08021A90))
+        a_dn=place(asm(dn,cur))
+        img[off(0x08022EBC):off(0x08022EBC)+4]=asm("bl 0x%08x"%a_dn,0x08022EBC)
     end=cur
     res=bytearray(img[:APP_END-BASE])+b'\0'*(end-APP_END)
     for a,b in out: res[off(a):off(a)+len(b)]=b
@@ -501,7 +597,7 @@ def build(raw,p):
 
 # Pins while asleep (STOP, "release pins" option).  Per port: pins kept as they are (wake inputs PA10, PB8 with their
 # pull-ups), control outputs held at their idle level (no floating inputs on the motor driver or other chips), every
-# other pin analog with no pull.  Saved MODER/PUPDR/ODR are restored first thing after wake.
+# other pin analog with no pull.  Saved MODER/PUPDR/ODR are restored first thing after wake (PA1 always as 0).
 #   PA1  output 0, PA7  output 1 (their levels while running; the stock init sets PA7 with GPIO_SetBits)
 #   PB7  output 0 (adapter CS, idle low)
 #   PB0, PB1  output 1 (the brake level the TIM3 outputs already hold before STOP)
@@ -532,11 +628,17 @@ def PINS_POST(ld):
     s=""
     for n,(b,keep,outs) in enumerate(PIN_PORTS):
         o=PIN_SAVE+12*n
-        s+=ld('r1',b)+"ldr r0,[sp,#%d]\nstr r0,[r1,#0xc]\nldr r0,[sp,#%d]\nstr r0,[r1,#0x14]\nldr r0,[sp,#%d]\nstr r0,[r1]\n"%(o+4,o+8,o)
+        # PA1 is high after a lens-select shutdown (0x08021EE6); the stock firmware restarts there with PA1 = 0, so do the same
+        pa1="bic r0,r0,#2\n" if b==0x40020000 else ""
+        s+=ld('r1',b)+"ldr r0,[sp,#%d]\nstr r0,[r1,#0xc]\nldr r0,[sp,#%d]\n%sstr r0,[r1,#0x14]\nldr r0,[sp,#%d]\nstr r0,[r1]\n"%(o+4,o+8,pa1,o)
     s+=ld('r1',0x40023830)+"ldr r0,[sp,#%d]\nstr r0,[r1]\n"%(PIN_SAVE+12*len(PIN_PORTS))
     return s
 STOP_FRAME=PIN_SAVE+12*len(PIN_PORTS)+8          # bytes of stack used by STOP_ASM
 
+def FN_CLEAR(ld):
+    # (27) Fn key state as after a power-up (r0 = 0): +0 pressed, +1 next end, +4 press time, +8 key level, +9 last sample.  The stock
+    #      firmware restarts after a shutdown; after STOP the old state went on (first press to the far end, or MF without a press)
+    return ld('r1',0x2000041C)+"strh r0,[r1]\nstr r0,[r1,#4]\nstrh r0,[r1,#8]\n"
 def STOP_ASM(ld):
     # before STOP put GPIOA/B/C into analog mode (as stock does before STANDBY), keeping the
     #       wake pins PA10 and PB8; restore MODER/PUPDR first thing after wake.
@@ -707,7 +809,7 @@ bl 0x080211D4
 rsbs r0,r0,#1
 """+ld('r1',0x20000456)+"""strb r0,[r1]
 movs r0,#0
-"""+ld('r1',0x200002B9)+"""strb r0,[r1]
+"""+FN_CLEAR(ld)+ld('r1',0x200002B9)+"""strb r0,[r1]
 bl 0x08021384
 movs r0,#0
 """+ld('r1',0x20000451)+"""strb r0,[r1]

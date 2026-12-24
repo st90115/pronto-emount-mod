@@ -13,10 +13,12 @@ HELP='''\
 ■ 基本操作
 • 空白欄位 = 維持匯入 BIN 的原值。任何欄位超出範圍會提醒，並且不產生 BIN。
 • 匯入 BIN：原廠 Fotodiox_LM-SONYE_MkII_V103.bin，或本工具產生的檔案。舊測試版產生的檔案（標頭版本低於 17）不再支援。
-• 另存新檔：原檔不會被改。刷入前請先備份原廠韌體。
+• 另存新檔：原檔不會被改，存完會讀回比對。出現「存檔失敗」時，那個檔案不要刷入。刷入前請先備份原廠韌體。
 • 儲存設定／讀取設定：把畫面上的值存成 .json。讀取前要先匯入 BIN，讀入後按「另存新檔」才會產生 BIN。
 • 光圈刻度（1/3 或 1/2 檔）：用於最大／最小光圈、Fn 光圈與「填入連續光圈」，不限制「鏡頭選擇光圈」。建議和相機設定一致。
-• 省電睡眠：收到關機訊息 0x16 後進 STOP 並關 ADC。相機沒回應時也會睡：通電或醒來後機身沒動作 10 秒；握手中途機身 TXD 拉低 10 秒，或 60 秒沒資料；正常運作中要 TXD 拉低且 60 秒沒資料（長曝光、播放、選單不會睡）。相機開機時自動醒來。實機已確認關機不再耗電。
+• 省電睡眠：收到關機訊息 0x16 後進 STOP 並關 ADC。相機沒回應時也會睡：通電或醒來後機身沒動作 10 秒；握手中途機身 TXD 拉低 10 秒，或 60 秒沒資料；正常運作中要 TXD 拉低且 60 秒沒資料（長曝光、播放、選單不會睡）。相機開機時自動醒來。版本 24 起，回覆 0x16 後機身的 TXD 沒有照預期變化時，10 秒後也會睡（原廠會一直醒著）。
+• 視窗標題的版本是工具版本；匯入後，檔名旁邊是那個 BIN 的版本。換新版後 exe 要重新打包，否則存出來的仍是舊版。
+• 版本 24 以前的工具打不開版本 25 的 BIN（會說不是本工具輸出的檔案），請用新版工具開。
 
 ■ 鏡頭表（索引 0–9）
 • 鏡頭選擇光圈：開機時按住 Fn，在相機上撥到這個光圈值再拍一張，就選到該索引。可填 f/1.0–22.6 任意值，10 格不可重複；機身送來的光圈對應到最接近的一格。更新韌體後要重新選一次鏡頭。
@@ -24,18 +26,31 @@ HELP='''\
 • 焦距：EXIF 焦距，也寫在送給機身的鏡頭資料裡。
 • 最大／最小光圈：回報給機身的光圈範圍（M 鏡頭實際光圈仍由光圈環決定）。
 • 離焦比例：一個離焦單位等於幾個機身位置單位（0x06 pl[13]）。本韌體的移動指令沒有用到它。開「位置單位 1:1」時建議把原廠值除以 4。
-• 出瞳距離：只用於「算 0x05 slot B」按鈕和光學檔。匯入原廠時帶入的值只是依焦距給的通用值，請改成鏡頭實際值。
+• 出瞳距離：對焦在無限遠時，出瞳到感光元件的距離。只用於「算 0x05 slot B」按鈕和光學檔。匯入原廠時帶入的值只是依焦距給的通用值，請改成鏡頭實際值（同焦距的鏡頭，出瞳也可能差很多）。
 • A 接環 LensType：0x08 pl[34..35]，原廠 61340（EF9C），見「轉接環身分」。
 
 ■ 光學 slot（每個索引 4 組，各 6 byte hex）
 • 0x05 每一幀送出；0x28 在拍照時由機身讀取。
 • slot A：周邊減光（暗角）補償曲線，00×6 = 不補償。
-• 0x05 slot B：光瞳放大率 = 出瞳距離 ÷ 焦距。前 2 byte 是最外圈（像高 14.2 mm）的值，第 1 byte 代表區間：24 = 1.00–1.25、25 = 1.25–1.50、26 = 1.50–1.75、27 = 1.75–2.00、14 = 2.0–2.5、15 = 2.5–3.0。
-  後 4 byte 是往中心（11.4、8.5、5.7、2.8 mm）依序扣掉的差值，有正負號：00 = 整個畫面同一值；正值 = 越靠中心越小。
-• 「依出瞳距離／焦距算 0x05 slot B」：填成平的曲線（後 4 byte = 00）。
+• 0x05 slot B：數值 = 64 ÷ 出瞳距離（mm），和焦距無關。前 2 byte 是最外圈（像高 14.2 mm）的值，第 1 byte 代表出瞳的範圍：23 = 64–85 mm、24 = 51–64、25 = 43–51、26 = 37–43、27 = 32–37、14 = 26–32、15 = 21–26。
+  後 4 byte 是往中心（11.4、8.5、5.7、2.8 mm）依序扣掉的差值，有正負號：00 = 整個畫面同一值；正值 = 越靠中心數值越小（出瞳越長）。
+• 「依出瞳距離算 0x05 slot B」：算出前 2 byte，後 4 byte 填 00（平的曲線）。例：出瞳 40 mm 是 26 66 00 00 00 00，30 mm 是 14 44 00 00 00 00。
+  出瞳 32 mm 以下，第 1 byte 是 1 開頭。已知的轉接環沒有送過 1 開頭，轉接環身分下機身怎麼讀沒有文件；畫面邊緣反而對不準時，改填 27 FF 00 00 00 00 比較。
+  版本 27 以前的按鈕用「出瞳 ÷ 焦距」，是錯的；用它算過的值，匯入後請按這個按鈕重算。
 • 0x28 slot B：另一種格式（第 1 byte ≥ 80），A7 IV 不解碼，建議保留預設。
 • 「全部索引填入預設值」：四組 slot 都回到按鈕右邊列出的值。
 • 實機（A6300 對比 AF）：slot B 正確時邊緣比較對得到焦。建議在畫面邊緣、2–3 m 距離校正。
+
+■ 用兩張照片估算出瞳距離（不伸出、最伸出各一張）
+原理：轉接環把鏡頭往前推時畫面會放大；出瞳離感光元件越近，放大越多。
+1. 相機固定，對著 3 m 以外、細節多的景物。光圈 f/16，鏡頭的對焦環轉到無限遠，之後都不要動。
+2. 在自動對焦時短按 Fn：轉接環縮到最近端（不伸出），拍第 1 張。
+3. 再短按一次 Fn：伸到最遠端（最伸出），拍第 2 張。這張會模糊，不影響量測。拍完長按 Fn 2 秒回到自動對焦。
+4. 在兩張照片量同樣兩個點的距離（選左右各一個、離中心遠的點），放大率 r = 第 2 張 ÷ 第 1 張。
+5. 出瞳距離（mm）≈ 4.4 ÷ (r − 1)。例：4000 px 變成 4456 px，r = 1.114，出瞳約 39 mm。
+• 4.4 mm 是實測的那一支轉接環的行程；韌體的上限是 5.0 mm，每支可能不同。誤差約 ±10%。
+• 景物比 3 m 近時改用：1 ÷ ((r − 1) ÷ 4.4 − 1 ÷ 景物距離)，距離單位 mm。
+• 把結果填進「出瞳距離」，再按「依出瞳距離算 0x05 slot B」。
 
 ■ Fn 選鏡頭
 • 「自動取自上表」：Fn 狀態的光圈範圍由 10 格選擇光圈算出；取消勾選才使用下面手動的最大／最小光圈。
@@ -47,8 +62,16 @@ HELP='''\
 ■ 馬達與對焦
 • 位置單位 1:1：機身位置範圍改成 0–500，和感測器一致（原廠 0–2000）。
 • PID：誤差 0 立刻煞車；推力不足時，靜止起步至少給「起步推力」（預設 1040），移動中至少給「維持推力」（預設 650）。上限 5040。
+  版本 26 起，累積推力和目前誤差的方向相反時會清掉，避免推過頭；這個選項有沒有勾都套用。
 • 到位容許：目標和目前位置差在此範圍內就不移動。原廠 3；越小越精準，太小可能來回抖動。
-• 記錄歷史修正：原廠收到不認得的指令會寫超出緩衝區；勾選後只記錄停止／移動。建議勾選。
+  移動途中收到這種目標時，版本 25 起會先煞車再回報完成（原廠不煞車，鏡頭會繼續滑）。
+• 完成回報時間：位置進入到位容許範圍，並停穩這麼多 ms，就煞車並回報完成。原廠（填 0）每 100 ms 才檢查一次是否停住，移動 10 ms 就到位也要等到 100 或 200 ms。
+  建議先試 10。對焦停得不準或來回修正就調大（20–30）；想更快可試 5。
+  沒到位、卡住或讀值一直跳動時，仍由原廠的 100 ms 檢查收尾，所以不會比原廠慢。掃描與 Drive 的到位判斷也會跟著變快。
+  感測器在最近端與最遠端較粗（一個讀值約 1–3 單位），這兩段的容許會自動放寬到最多 ±2。
+• PID 微分增益：接近目標時讓鏡頭減速的力道，原廠 800。太大會在目標附近來回震動（嗡嗡聲），甚至誤判停住、停在錯的地方；太小會衝過頭再回來。
+  建議先試 300，200–400 差別不大。還有震動就往下調，會衝過頭就往上調。「PID」選項有沒有勾都套用。
+• 記錄歷史修正：原廠收到不認得的指令會寫超出緩衝區；勾選後只記錄停止／移動，最多 5 筆，滿了就丟掉最舊的。建議勾選。
 • 位置回報修正：0x06 回報實際位置並標記「位置有效」。建議勾選。
 • Drive 0x3C／掃描 0x1F：給對比對焦用。原廠韌體停在最遠端時，A6300 的對比對焦不會動；開啟後機身改用掃描，最遠端也能對焦（實機有效，推力上限 5040）。需同時勾「記錄歷史修正」。
   掃描兩端各外加 5 個感測器單位；Drive 推力 = 上限 ÷ 2 + 速度 × 上限 ÷ 128（300–5040）。
@@ -61,7 +84,7 @@ HELP='''\
 ■ 光學檔（0x3D／0x3A／0x3B）
 • 實機 A6300、A7 IV 都看不出效果，一般不用勾。
 • 每個索引只有出瞳距離、焦距、最大／最小光圈會變。0x3D 只宣告 0 號檔；0x3A 回大小 416、1 頁；0x3B 檔案版本 0x0B、型號 0x9140、全片幅，LC = [1, 848, 1008, 最大光圈, 3195, 0]。
-• 對焦軸 8 點 = 伸出 0–5 mm 換算的拍攝距離；type 0 = 出瞳 × 15（無限遠）與（出瞳 + 5）× 15（最近）；type 1、2 依永諾 50 DF 的形狀（焦距限 30–70 mm）。
+• 對焦軸 8 點 = 伸出 0–5 mm 換算的拍攝距離；type 0 = 出瞳 × 15.6（無限遠）與（出瞳 + 5）× 15.6（最近），15.6 = 1000 ÷ 64，和 0x05 slot B 用同一個換算；type 1、2 依永諾 50 DF 的形狀（焦距限 30–70 mm）。
 
 ■ 轉接環身分（實驗用；改完請把轉接環拔下再裝）
 • Lens ID pl[9..10]：EXIF 的 LensType2。0001 = LA-EA1（原廠）、0003 = LA-EA3、0007 = LA-EA5。
@@ -81,14 +104,35 @@ HELP='''\
 • 對比對焦只能選 AF-S（原廠韌體也一樣）。
 '''
 
+def write_checked(fn,data):
+    """Write data to fn, read it back and compare.  Returns None, or the reason (text) why the file is not good."""
+    import errno,time
+    def why(e):
+        if isinstance(e,PermissionError): return '檔案是唯讀、正被其他程式使用，或這個位置不允許寫入'
+        if isinstance(e,FileNotFoundError): return '找不到資料夾，或檔名不正確'
+        if e.errno==errno.ENOSPC: return '磁碟空間不足'
+        return e.strerror or str(e)
+    try:
+        with open(fn,'wb') as f: f.write(data)
+    except OSError as e: return why(e)
+    for _ in range(5):                      # a virus scanner can hold a new file for a moment
+        try:
+            with open(fn,'rb') as f: return None if f.read()==data else '寫入後讀回的內容和要存的不同'
+        except OSError: time.sleep(0.2)
+    return '寫入後無法讀回檢查，檔案可能正被其他程式使用'
+def same_file(a,b): return bool(a and b) and os.path.normcase(os.path.abspath(a))==os.path.normcase(os.path.abspath(b))
+
 class App(tk.Tk):
+    def report_callback_exception(s,exc,val,tb):
+        # the exe has no console: without this an unexpected error would leave no trace
+        messagebox.showerror('程式錯誤，這個動作沒有完成','%s：%s'%(exc.__name__,val))
     def __init__(s):
-        super().__init__(); s.title('PRONTO V1.03 韌體編輯器'); s.resizable(False,False)
-        s.raw=None; s.p=None; s.orig={}
+        super().__init__(); s.title('PRONTO V1.03 韌體編輯器　版本 %d'%c.HDR_VER); s.resizable(False,False)
+        s.raw=None; s.p=None; s.orig={}; s.path=None
         s.ev=tk.IntVar(value=0)          # 0 = 1/3 檔, 1 = 1/2 檔
         s.stop=tk.BooleanVar(value=True); s.optfile=tk.BooleanVar(value=False); s.drivescan=tk.BooleanVar(value=False); s.dsspeed=tk.BooleanVar(value=True); s.dsabsorb=tk.BooleanVar(value=True); s.scanpwm=tk.StringVar(value='2500')
         s.unit=tk.BooleanVar(value=False); s.pid=tk.BooleanVar(value=False)
-        s.kick=tk.StringVar(); s.creep=tk.StringVar(); s.tol=tk.StringVar(); s.fnauto=tk.BooleanVar(value=True); s.fnsnap=tk.BooleanVar(value=True); s.fnmode=tk.IntVar(value=2); s.caps=tk.StringVar(); s.rechist=tk.BooleanVar(value=True); s.posfix=tk.BooleanVar(value=True); s.start=tk.StringVar(value='8'); s.fnmin=tk.StringVar()
+        s.kick=tk.StringVar(); s.creep=tk.StringVar(); s.tol=tk.StringVar(); s.donems=tk.StringVar(); s.kd=tk.StringVar(); s.fnauto=tk.BooleanVar(value=True); s.fnsnap=tk.BooleanVar(value=True); s.fnmode=tk.IntVar(value=2); s.caps=tk.StringVar(); s.rechist=tk.BooleanVar(value=True); s.posfix=tk.BooleanVar(value=True); s.start=tk.StringVar(value='8'); s.fnmin=tk.StringVar()
         top=ttk.Frame(s,padding=6); top.grid(row=0,column=0,columnspan=2,sticky='w')
         ttk.Button(top,text='匯入 BIN…',command=s.load).grid(row=0,column=0,padx=3)
         s.lbl=ttk.Label(top,text='尚未匯入'); s.lbl.grid(row=0,column=1,padx=6)
@@ -119,7 +163,7 @@ class App(tk.Tk):
             for j,key in enumerate(SLOT_KEYS): ttk.Entry(sl,textvariable=s.slots[key][i],width=19,justify='center').grid(row=i+1,column=j+1,padx=2,pady=1)
         bf=ttk.Frame(sl); bf.grid(row=11,column=0,columnspan=5,sticky='w',pady=3)
         ttk.Button(bf,text='全部索引填入預設值',command=s.slot_defaults).pack(side='left')
-        ttk.Button(bf,text='依出瞳距離／焦距算 0x05 slot B',command=s.slotb_auto).pack(side='left',padx=4)
+        ttk.Button(bf,text='依出瞳距離算 0x05 slot B',command=s.slotb_auto).pack(side='left',padx=4)
         ttk.Label(bf,text='　預設：0x05 A = 00×6；0x05 B = 26 E1 F6 F6 F6 F5；0x28 A = 00×6；0x28 B = D1 D0 D5 E8 E9 EF').pack(side='left')
         r=ttk.Frame(s,padding=6); r.grid(row=2,column=0,sticky='nw')
         nf=ttk.Frame(s,padding=6); nf.grid(row=2,column=1,sticky='new')
@@ -193,8 +237,13 @@ class App(tk.Tk):
         ttk.Checkbutton(df2,text='Drive 推力依速度調整（取消 = 用一般移動推力）',variable=s.dsspeed).pack(side='left')
         ttk.Checkbutton(df2,text='　同方向 Drive 接續不重新起步（取消 = 每個 Drive 都重新起步）',variable=s.dsabsorb).pack(side='left')
         ttk.Checkbutton(r,text='位置回報修正：0x06 的「目前位置」pl[20..21] 同步實際位置，並把「位置有效」旗標 pl[6] 設為 0x10（與其他轉接環一致）',variable=s.posfix).grid(row=18,column=0,columnspan=11,sticky='w')
-        ttk.Label(r,text='到位容許 ±（感測器單位 0–50，原廠 3；移動目標與目前位置差在此範圍內就不移動）:').grid(row=6,column=0,columnspan=8,sticky='w')
-        ttk.Entry(r,textvariable=s.tol,width=5,justify='center').grid(row=6,column=8,columnspan=2)
+        tf=ttk.Frame(r); tf.grid(row=6,column=0,columnspan=11,sticky='w')
+        ttk.Label(tf,text='到位容許 ±（感測器單位 0–50，原廠 3；移動目標與目前位置差在此範圍內就不移動）:').grid(row=0,column=0,sticky='w')
+        ttk.Entry(tf,textvariable=s.tol,width=5,justify='center').grid(row=0,column=1,padx=4)
+        ttk.Label(tf,text='完成回報時間 ms（到位並停穩這麼久就回報完成；1–100，建議先試 10；0 = 原廠方式）:').grid(row=1,column=0,sticky='w')
+        ttk.Entry(tf,textvariable=s.donems,width=5,justify='center').grid(row=1,column=1,padx=4,pady=1)
+        ttk.Label(tf,text='PID 微分增益（0–%d，原廠 %d；太大會在目標附近震動，建議先試 300；沒勾 PID 也有效）:'%(c.KD_MAX,c.STOCK_KD)).grid(row=2,column=0,sticky='w')
+        ttk.Entry(tf,textvariable=s.kd,width=5,justify='center').grid(row=2,column=1,padx=4,pady=1)
         hf=ttk.LabelFrame(nf,text='說明（可捲動）',padding=4); hf.pack(side='top',fill='x')
         ttk.Button(hf,text='放大說明',command=s.help_window).pack(side='top',anchor='w',pady=(0,3))
         s.help_box(hf,height=10).pack(fill='both',expand=True)
@@ -217,8 +266,8 @@ class App(tk.Tk):
     # ---- helpers ----
     def fill(s,p):
         stock=not p['ver']              # an imported stock file starts with the recommended switches on
-        ev=p['ev']; s.ev.set(0 if ev==0.3 else 1); s.stop.set(p['stop'])
-        s.unit.set(p['unit']); s.pid.set(p['pid']); s.rechist.set(True if stock else p['rechist']); s.posfix.set(True if stock else p['posfix']); s.caps.set(','.join('%02X'%i for i in p['caps'])); s.kick.set(str(p['kick'])); s.tol.set(str(p['tol'])); s.creep.set(str(p['creep']))
+        ev=p['ev']; s.ev.set(0 if ev==0.3 else 1); s.stop.set(True if stock else p['stop'])
+        s.unit.set(p['unit']); s.pid.set(p['pid']); s.rechist.set(True if stock else p['rechist']); s.posfix.set(True if stock else p['posfix']); s.caps.set(','.join('%02X'%i for i in p['caps'])); s.kick.set(str(p['kick'])); s.tol.set(str(p['tol'])); s.donems.set(str(p['donems'])); s.kd.set(str(p['kd'])); s.creep.set(str(p['creep']))
         s.orig={}
         for i in range(10):
             f=p['sel'][i]; t=('%g'%c.STOCK_SEL_F[i]) if f is None else ('%g'%round(f,2))
@@ -265,15 +314,17 @@ class App(tk.Tk):
         if k0+10>len(nom): messagebox.showwarning('超出範圍','從 f/%g 起連續 10 格會超過 f/22，請把起始光圈調寬一點'%nom[k0]); return
         for i in range(10): s.v['sel'][i].set('%g'%nom[k0+i])
     def slotb_auto(s):
-        bad=[]
+        bad=[]; low=[]
         for i in range(10):
             try:
-                x=float(s.v['xpd'][i].get().replace(',','.')); f=int(s.v['focal'][i].get())
-                if not (10<=x<=273 and 1<=f<=255): raise ValueError
+                x=float(s.v['xpd'][i].get().replace(',','.'))
+                if not 10<=x<=273: raise ValueError
             except Exception: bad.append(str(i)); continue
-            s.slots['s05B'][i].set(' '.join('%02X'%b for b in c.slotb_from_pupil(x,f)))
-        msg='已依「出瞳距離 ÷ 焦距」填入 0x05 slot B（平的曲線）。0x28 slot B（type 1，機身忽略）不變。'
-        if bad: msg+='\n索引 '+'、'.join(bad)+' 的出瞳距離或焦距不合規定，沒有填。'
+            r=c.slotb_from_pupil(x); s.slots['s05B'][i].set(' '.join('%02X'%b for b in r))
+            if r[0]<0x20: low.append(str(i))
+        msg='已依「64 ÷ 出瞳距離」填入 0x05 slot B（平的曲線）。0x28 slot B（type 1，機身忽略）不變。'
+        if low: msg+='\n索引 '+'、'.join(low)+' 的出瞳距離在 32 mm 以下，第 1 個 byte 是 1 開頭（見說明）。'
+        if bad: msg+='\n索引 '+'、'.join(bad)+' 的出瞳距離不合規定，沒有填。'
         messagebox.showinfo('0x05 slot B',msg)
     def slot_defaults(s):
         for key in SLOT_KEYS:
@@ -289,7 +340,7 @@ class App(tk.Tk):
             raw=open(fn,'rb').read(); p,_=c.parse(raw)
         except Exception as e:
             messagebox.showerror('匯入失敗',str(e)); return
-        s.raw=raw; s.p=p; s.fill(p); s.lbl.config(text=os.path.basename(fn))
+        s.raw=raw; s.p=p; s.path=fn; s.fill(p); s.lbl.config(text='%s（%s）'%(os.path.basename(fn),'版本 %d'%p['ver'] if p['ver'] else '原廠'))
         if p.get('foreign'): messagebox.showwarning('有不認得的修改','這個檔案的原廠程式區，和原廠 V1.03 有本工具不認得的差異（不是本工具產生的修改）。\n\n存檔時這些差異會原樣保留；如果不確定來源，請改匯入原廠 BIN。')
     def collect(s):
         """read all fields -> params; blank = keep original; raise ValueError on bad input"""
@@ -314,6 +365,8 @@ class App(tk.Tk):
         for k,v,w in (('kick',s.kick,'起步推力'),('creep',s.creep,'維持推力')):
             if v.get().strip(): p[k]=num(v.get(),0,5040,w)
         if s.tol.get().strip(): p['tol']=num(s.tol.get(),0,50,'到位容許')
+        if s.donems.get().strip(): p['donems']=num(s.donems.get(),0,100,'完成回報時間')
+        if s.kd.get().strip(): p['kd']=num(s.kd.get(),0,c.KD_MAX,'PID 微分增益')
         if s.scanpwm.get().strip(): p['scanpwm']=num(s.scanpwm.get(),300,5040,'掃描推力上限')
         for i in range(10):
             t=s.v['sel'][i].get()
@@ -380,8 +433,10 @@ class App(tk.Tk):
             messagebox.showerror('錯誤',repr(e)); return
         fn=filedialog.asksaveasfilename(title='另存新檔',defaultextension='.bin',filetypes=[('BIN','*.bin')])
         if not fn: return
-        open(fn,'wb').write(out)
-        messagebox.showinfo('完成','已另存：%s（%d bytes）\n原檔沒有被修改。刷入前請先備份原廠韌體。'%(os.path.basename(fn),len(out)))
+        why=write_checked(fn,out); path=os.path.normpath(fn)
+        if why:
+            messagebox.showerror('存檔失敗','BIN 沒有存成功：\n%s\n\n原因：%s。\n\n請不要刷入這個檔案，內容可能是舊的或不完整。請換一個檔名或資料夾再存一次。'%(path,why)); return
+        messagebox.showinfo('完成','已另存，讀回比對正確：\n%s\n\n%d bytes，版本 %d，省電睡眠：%s\n%s刷入前請先備份原廠韌體。'%(path,len(out),c.HDR_VER,'開' if p['stop'] else '關','' if same_file(fn,s.path) else '原檔沒有被修改。'))
     SKIP_KEYS=('foreign',)
     def save_settings(s):
         try: p=s.collect()
@@ -390,7 +445,9 @@ class App(tk.Tk):
         fn=filedialog.asksaveasfilename(title='儲存設定',defaultextension='.json',filetypes=[('設定檔','*.json')])
         if not fn: return
         d={k:v for k,v in p.items() if k not in s.SKIP_KEYS}; d['ver']=c.HDR_VER; d['_tool']='PRONTO V1.03 editor settings'
-        with open(fn,'w',encoding='utf-8') as f: json.dump(d,f,ensure_ascii=False,indent=1)
+        why=write_checked(fn,json.dumps(d,ensure_ascii=False,indent=1).encode('utf-8'))
+        if why:
+            messagebox.showerror('存檔失敗','設定沒有存成功：\n%s\n\n原因：%s。\n\n請換一個檔名或資料夾再存一次。'%(os.path.normpath(fn),why)); return
         messagebox.showinfo('完成','已儲存設定：%s'%os.path.basename(fn))
     def load_settings(s):
         if s.p is None:
