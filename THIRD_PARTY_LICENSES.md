@@ -70,3 +70,5 @@ SOFTWARE.
 ## 沒有放在這個專案裡的套件
 
 執行時用 pip 安裝 [keystone-engine](https://www.keystone-engine.org)（組譯器；GPLv2 加上給開源專案的例外，或商業授權，Python 綁定是 BSD），打包時另外用 [PyInstaller](https://pyinstaller.org)。`build_exe.bat` 做出來的 exe 裡面含有 Keystone，散布 exe 時要依 Keystone 的授權。
+
+量測工具 PRONTO_Measure 另外用 [NumPy](https://numpy.org)（BSD 3-Clause）和 [opencv-python-headless](https://github.com/opencv/opencv-python)（套件是 MIT，OpenCV 是 Apache 2.0，內附的 FFmpeg 是 LGPL 2.1）。它的 exe 裡面含有這些套件和 Keystone，散布時一樣要依它們的授權。

@@ -31,8 +31,9 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 /* settings, written by pronto_core.py: longest time in seconds that a scan waits (0 = two looks, then none), AF-C tolerance (counts), thrust limits of the stock PID (scans, drives),
    closest distance (cm, for the GUI only), stop control, and per lens: focal length (0.1 mm), end of the travel for AF (units, 0 = all of it), reported aperture; arrival tolerance of the GUI (not used here);
    first wait in 0.1 s (0 = 7), 1 = a photo does not start the waiting anew;
-   for older bodies the values of version 32: optical file (address, length; 0 = the one the BIN serves anyway), 0x08 pl[13], [14], [15], [22], [85], and per lens the widest aperture (code; BCD on the name plate) and LensType */
-struct CFG { u32 magic; u8 wait,band; u16 kick,creep,near; P2 motor; u16 focal[10],lim[10],ap[10]; u8 tol,fst,keep,pad; u32 of; u16 ofl; u8 o13,o14,o15,o22,o85,op; u8 wc[10],np[10]; u16 lt[10]; };
+   for older bodies the values of version 32: optical file (address, length; 0 = the one the BIN serves anyway), 0x08 pl[13], [14], [15], [22], [85], and per lens the widest aperture (code; BCD on the name plate) and LensType;
+   per lens the defocus scale: counts (2.5 um) that one defocus unit of the body stands for (version 58; before, 16 for every lens and 12 from 35 to 75 mm) */
+struct CFG { u32 magic; u8 wait,band; u16 kick,creep,near; P2 motor; u16 focal[10],lim[10],ap[10]; u8 tol,fst,keep,pad; u32 of; u16 ofl; u8 o13,o14,o15,o22,o85,op; u8 wc[10],np[10]; u16 lt[10]; u8 un[10],pad2[2]; };
 extern const struct CFG cfg;
 struct S { u32 magic; Z2 z; u8 mf,h,bad,ix,rd,mvd,vs,bds,brk,btry,lok,trok,skip,seq,g,nt,trk,an,mi,pb,ld,tv; u16 raw; s32 hold; u32 tm,tc;
   s32 rx; u32 tp,tl,tq,tr[3]; s16 aq[8]; s32 flt; u32 at0,ttrk,mt[8]; u8 row[2],rown[2],qn,tin; u8 qt[4]; u16 qv[4]; u32 tins[8];
@@ -68,7 +69,8 @@ struct S { u32 magic; Z2 z; u8 mf,h,bad,ix,rd,mvd,vs,bds,brk,btry,lok,trok,skip,
 #define OLD (!s->nb)
 #define YOUNG (TICK-s->tpr<200000)
 #define VB 90                                  /* older body: infinity is reported as 0x1000 + this (steps of 10 um), and the lower limit is 0x1000 */
-#define OSC (cfg.focal[s->ix]>=350&&cfg.focal[s->ix]<750?3:4)          /* and its defocus scale, steps of 10 um per unit */
+#define OSC (lim((3*cfg.un[s->ix]+4)/12,1,63))          /* and its defocus scale, whole steps of 10 um per unit: up from two thirds of a step (too small only takes one more move, too large may go back and forth) */
+#define OTUNED 4                                /* the speed of its small scans has been found with this scale and does not grow with a larger one */
 #define RUNUP 28                               /* steps from rest to full speed */
 #define PARK 90                                /* nothing found: the lens waits here, out of focus for all but the closest subjects */
 #define VQ 240                                 /* the part of a scan beyond infinity: ticks a step (7 steps a frame) */
@@ -84,7 +86,8 @@ static s32 lim(s32 v,s32 a,s32 b){return v<a?a:v>b?b:v;}
 static void put16(volatile u8*p,u32 v){ p[0]=v; p[1]=v>>8; }
 static u32 lens(void){ u32 i=R8(0x20000432); return i>9?0:i; }
 #define CMAX ((s32)MAXP*4)
-#define SCALE (OSC*4)                          /* defocus scale in counts, the same for all bodies: 40 um per unit, 30 um for 35 to 75 mm */
+#define SCALE (cfg.un[s->ix])                  /* defocus scale in counts, from the settings */
+#define TUNED 16                               /* that of versions 54 to 57 (40 um per unit): what counts as a slow scan does not depend on a larger one */
 #define BAND (cfg.band)                        /* AF-C: corrections of a standing lens up to this are left out (counts) */
 #define BIG (BAND*7/3)
 /* the infinity of an M lens lies some 0.3 to 0.4 mm out from the stop of this adapter (places that the A6300 has found with the 15 mm lens) */
@@ -230,7 +233,7 @@ static void conv(volatile u8*r){ u8 m=r[4]&7; s32 f=4*(m==6?T06[19]:1),p,n=here(
     s->ve=s->vw=0; if(m){ p=lim((s16)U16(1)*f,-32000,32000); if(!s->vo&&(n+p>=0||s->pd)){ put16(r+1,p); r[4]=(r[4]&0xF8)|4; return; } p+=n; } else p=pp(U16(1));
     if(s->win&&(p<s->wl*4-16||p>s->wu*4+16)) s->win=0; s->vo=0; if(p<0&&!s->pd) s->vw=(2-p)>>2; put16(r+1,0x1000+lim(p,0,CMAX)); r[4]&=0xF8; }
   else if(r[0]==0x1F){ s->pd=s->mvc=s->vw=0; if(r[1]&1){ put16(r+5,lim(U16(5)*4,0,0x7FFF)); put16(r+7,lim(U16(7)*4,0,0x7FFF)); s->fc=pp(U16(12)); put16(r+12,0x1000+lim(s->fc,0,CMAX)); }
-    else { p=2*(r[4]&0x7f)*T06[19]; s->xp=r[1]&8||!(r[4]&0x80)?-999:((r[1]&7)==6?U16(7)+p:U16(5)-p)-0x1000-VB; put16(r+5,0x1000+pp(U16(5))); put16(r+7,0x1000+pp(U16(7))); } r[4]=lim((r[4]&0x7f)*(r[4]&0x80?T06[19]:1)*4,1,127); }
+    else { p=2*(r[4]&0x7f)*T06[19]; s->xp=r[1]&8||!(r[4]&0x80)?-999:((r[1]&7)==6?U16(7)+p:U16(5)-p)-0x1000-VB; put16(r+5,0x1000+pp(U16(5))); put16(r+7,0x1000+pp(U16(7))); } r[4]=lim((r[4]&0x7f)*(r[4]&0x80?lim(T06[19],1,OTUNED):1)*4,1,127); }
   else if(r[0]==0x3C){ s->pd=s->mvc=s->vw=0; s->vz=LOV; } }
 static void rec(void){ s->tv=0; s->bds=s->brk=s->qm=s->cs=s->sm=s->mxo=s->ff=s->fx=s->fs=s->ve=s->hb=s->xd=0; }                /* another record takes over */
 /* a correction that goes back on the last one is made 5/8 as large: a gain that is too high would keep the lens swinging.  One that goes the same way again: the gain may grow */
@@ -245,7 +248,7 @@ static void press(void){ fresh(); s->wn=s->sus=s->shot=0; s->np=1; }
 #define SHOT (s->shot&&TICK-s->tsh<30000)
 #define OFFN 15
 /* small scans: up to 10 units per frame; faster over less than 40 units to each side: with 10 */
-static int slow(volatile u8*r){ if((r[4]&0x7f)*(r[4]&0x80?T06[19]:1)<=40) return 1; if(U16(5)>160||U16(7)>160) return 0; r[4]=40; return 1; }
+static int slow(volatile u8*r){ s32 v=r[4]&0x7f,b=r[4]&0x80; if(v*(b?lim(T06[19],1,TUNED):1)>40&&(U16(5)>160||U16(7)>160)) return 0; if(v*(b?T06[19]:1)>40) r[4]=40; return 1; }
 static void ends(volatile u8*r){ s32 c=U16(12)-0x1000,n=MAXP;
   if(OLD){ s32 h=(s->fc+U16(5))/4,l=(s->fc-U16(7))/4,v=r[4]&0x7f; s->vo=0; s->sm=1;          /* older body: from C + A down to C - B, a little slower than it asks for (it needs more than three pictures of it), as a sweep of oleg(): phase 20 from just before C + A on */
     s->sv=lim(v*9/10,24,86); v=RUNUP*s->sv/86+8; if(s->xs!=-999&&iabs(s->fc/4-s->xs)<=30){ if(h<s->xs+6) h=s->xs+6; if(l>s->xs-6) l=s->xs-6; }          /* the place it has expected is always inside */

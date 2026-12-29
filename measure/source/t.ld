@@ -1,0 +1,1 @@
+SECTIONS{ .text 0x0802C000 : { cfg = .; . = . + 40; KEEP(*(.text.tick)) KEEP(*(.text.msg)) KEEP(*(.text.fnkey)) *(.text*) *(.rodata*) . = ALIGN(4); } /DISCARD/ : { *(.ARM.*) *(.comment) } .bad : { *(.data*) *(.bss*) } }

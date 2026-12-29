@@ -5,7 +5,7 @@ into pronto_core.py (needs arm-none-eabi-gcc; the editor itself does not).  Only
 import base64,os,re,subprocess,sys,tempfile
 here=os.path.dirname(os.path.abspath(__file__)); core=sys.argv[1] if len(sys.argv)>1 else os.path.join(here,'..','pronto_core.py')
 txt=''
-for src,name,CFG_LEN,want in (('naf.c','NAF',144,['tick','photo','favg','fpos','frep','mstall','mpid','vdpos','q05','q06','fix3b']),
+for src,name,CFG_LEN,want in (('naf.c','NAF',156,['tick','photo','favg','fpos','frep','mstall','mpid','vdpos','q05','q06','fix3b']),
                               ('stop_only.c','PST',44,['tick','favg','fpos','frep','mstall','mpid','start','near_'])):
     with tempfile.TemporaryDirectory() as t:
         elf,b=os.path.join(t,'n.elf'),os.path.join(t,'n.bin')
