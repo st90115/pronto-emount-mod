@@ -32,14 +32,17 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
    closest distance (cm, for the GUI only), stop control, and per lens: focal length (0.1 mm), end of the travel for AF (units, 0 = all of it), reported aperture; arrival tolerance of the GUI (not used here);
    first wait in 0.1 s (0 = 7), 1 = a photo does not start the waiting anew;
    for older bodies the values of version 32: optical file (address, length; 0 = the one the BIN serves anyway), 0x08 pl[13], [14], [15], [22], [85], and per lens the widest aperture (code; BCD on the name plate) and LensType;
-   per lens the defocus scale: counts (2.5 um) that one defocus unit of the body stands for (version 58; before, 16 for every lens and 12 from 35 to 75 mm) */
-struct CFG { u32 magic; u8 wait,band; u16 kick,creep,near; P2 motor; u16 focal[10],lim[10],ap[10]; u8 tol,fst,keep,pad; u32 of; u16 ofl; u8 o13,o14,o15,o22,o85,op; u8 wc[10],np[10]; u16 lt[10]; u8 un[10],pad2[2]; };
+   per lens the defocus scale: counts (2.5 um) that one defocus unit of the body stands for (version 58; before, 16 for every lens and 12 from 35 to 75 mm);
+   per lens the wider tolerance of the stop control after three pulses (version 59; 1/32 unit, 0 = off);
+   pm, pt (version 60): while the contrast AF of AF-C has confirmed a place, Moves to a place within pm (units) of it are left out, until pt seconds after the body has last asked for a scan; pm 0 = off;
+   bit 7 of pt (version 61): the other way round, the place of the last Move is kept against scans whose middle is within pm of it, until pt seconds after that Move */
+struct CFG { u32 magic; u8 wait,band; u16 kick,creep,near; P2 motor; u16 focal[10],lim[10],ap[10]; u8 tol,fst,keep,pad; u32 of; u16 ofl; u8 o13,o14,o15,o22,o85,op; u8 wc[10],np[10]; u16 lt[10]; u8 un[10],pm,pt; u8 rx[10],pad3[2]; };
 extern const struct CFG cfg;
 struct S { u32 magic; Z2 z; u8 mf,h,bad,ix,rd,mvd,vs,bds,brk,btry,lok,trok,skip,seq,g,nt,trk,an,mi,pb,ld,tv; u16 raw; s32 hold; u32 tm,tc;
   s32 rx; u32 tp,tl,tq,tr[3]; s16 aq[8]; s32 flt; u32 at0,ttrk,mt[8]; u8 row[2],rown[2],qn,tin; u8 qt[4]; u16 qv[4]; u32 tins[8];
   u32 vd; s32 L[9]; s32 disp,fm,fb; u32 fr,per; s32 btg,bx; u32 bt,bmv,vt;
   u8 hold2,pend,pn,sm,qm,cs,idle,act,rel,mvs,dv,rowc,nre,same,dth,rtry,rm,tstop,home,mxo,Tn,wn,sus,idn,psp; u8 pr[14]; u16 pw; u16 bk; s32 Rp,C; u32 tw,T,tl0,tbk,tri,tmo,tsc,twn; s16 r1,r2,rb,cr[4]; s32 lx; u32 lt;
-  u32 rn,ri,rt; u16 ring[NRING]; u8 nb,b3,one,np,ok,sk,aw,ws,pd,mvc,ff,fs,fx,go,hb,in; s8 xd; u8 sv,win,pk,li,sr,ct; s16 wl,wu,xs; u16 vc; u16 vo,vw,ve,va,vz,eu; s16 xp,ui,x0,lp,p0; s32 fc,v16,xl; u32 tpr,tsr,tsm,tac,tfr,tff,tvo,tu,thp,tsh; u8 Ti,fd,shot,kn; };
+  u32 rn,ri,rt; u16 ring[NRING]; u8 nb,b3,one,np,ok,sk,aw,ws,pd,mvc,ff,fs,fx,go,hb,in; s8 xd; u8 sv,win,pk,li,sr,ct; s16 wl,wu,xs; u16 vc; u16 vo,vw,ve,va,vz,eu; s16 xp,ui,x0,lp,p0; s32 fc,v16,xl; u32 tpr,tsr,tsm,tac,tfr,tff,tvo,tu,thp,tsh; u8 Ti,fd,shot,kn; u32 tcf,tfl; u8 cf,kp,fl,ph; };
 #define s ((struct S*)0x20002000u)
 /* Bodies older than the A7 IV, such as the A6300 (nb = 0: message 0x01 offers no ID above 0x4C, the highest one of the A6300, and message 0x07 asks with 00, not 08).  Their one-shot AF searches by contrast: a scan, a stream of drives (one in every
    frame), small scans, and moves that may count from where a scan has ended.  The state byte of message 0x04 may not say that it is one-shot AF (b3 = its bit 3 has been seen, one = it is set now).
@@ -178,6 +181,7 @@ __attribute__((section(".text.mstall"),used)) void mstall(void){
   R32(0x2000043C)=0; t16=s->fx||(s->tv&&(s->raw>>2)==tg)?s->raw*4:tg*16;
   if(OLD&&!s->z.on){ s32 x=PP(0,10),v=x-PP(25,10),d=t16-x; if(!s->ff&&iabs(d)>1600){ s->ff=d>0?1:2; s->tff=TICK; }          /* older body, more than 100 units (back from the end of a scan): full thrust to 40 units before the braking distance */
     if(s->ff){ if(s->ff==2){ d=-d; v=-v; } if(d>640+v*5&&TICK-s->tff<80000){ OUT(s->ff==1?5040:-5040); return; } s->ff=0; } }
+  s->z.w=cfg.rx[s->ix];
   if(c2step(&s->z,&cfg.motor,t16,TICK)){ R8(ST)=0; if(iabs(PP(0,20)-PP(40,20))<24){ s->hold=(PP(0,60)+2)>>2; s->h=2; } }      /* report where it is, not where it should be */ }
 __attribute__((section(".text.mpid"),used)) void mpid(void){ if(s->magic==MAGIC && (s->z.on||s->brk||s->bds==2||s->ff||s->fs)) return; ((void(*)(void))0x0802177Du)(); }
 /* AF-C: the lens has turned round.  Three times within 2 s = it swings: do only 3/4 of what is asked from now on (again and again, down to 5/16; back to all of it after 3 s without a request) */
@@ -239,7 +243,9 @@ static void rec(void){ s->tv=0; s->bds=s->brk=s->qm=s->cs=s->sm=s->mxo=s->ff=s->
 /* a correction that goes back on the last one is made 5/8 as large: a gain that is too high would keep the lens swinging.  One that goes the same way again: the gain may grow */
 static s32 turn(s32 to){ s32 d=to-s->hold; u8 k=d>0?1:2; if(s->ld&&TICK-s->tl<150000&&iabs(d)<=100){ if(s->ld!=k) to=s->hold+d*5/8; else if(s->g<16) s->g++; } s->ld=k; s->tl=TICK; s->flt=to; return to; }
 /* everything about the scans from the start again; press: also a new half-press */
-static void fresh(void){ s->hold2=s->pend=s->mvs=s->dv=s->rowc=s->same=s->tstop=0; s->bk=0; }
+#define PF (cfg.pm&&cfg.pt&0x80)              /* phase first */
+#define PT ((cfg.pt&0x7f)*100000u)
+static void fresh(void){ s->ph=s->cf=s->kp=s->fl=0; s->hold2=s->pend=s->mvs=s->dv=s->rowc=s->same=s->tstop=0; s->bk=0; }
 static void press(void){ fresh(); s->wn=s->sus=s->shot=0; s->np=1; }
 /* A photo: the body sends 0x0A 0x0B 0x1B 0x28 0x19 0x19 0x28 0x0B 0x0A (seen from an a9 II; the first 0x0A is all zero with the A7 IV, and the stock code is in state 7 up to the last one).  0x0A is part of the
    handshake, too, so the waiting starts anew after every photo.  With cfg.keep it goes on: from 0x0A or 0x1B until 0.3 s after the last of these messages nothing is taken for the button let go and no scan
@@ -273,6 +279,20 @@ static void path(volatile u8*r){ s32 a=(U16(5)-0x1000)/4,b=(U16(7)-0x1000)/4,h=a
   if(up){ l=lim(l<n-10?l:n-10,d+23,s->win?d+106:e/3); h=lim(e+8,0,MAXP)-RUNUP; s->va=l<RUNUP?RUNUP-l:0; if(s->va&&POS<=3&&!s->vo) s->vo=s->va; s->x0=l; s->lp=-999; if(s->xs>l&&s->xs<e-ZB) s->vc=lim((s->xs+ZB-l)*84/lim(240-(e-s->xs-ZB),20,240),VC,200); if(l<0) l=0; }
   else { h=lim(h>n+10||f&8?h:n+10,d+140,MAXP-RUNUP); s->va=0; if(!(f&8)&&s->xs!=-999&&iabs(n-s->xs)<=12) s->vc=lim((h-s->xs+ZB)*84/lim(140-(s->xs-ZB),20,140),VC,200);          /* down from a blurred place: as in version 50, that has always worked */ s->vz=d<0?LOV:0; s->x0=h; s->lp=999; l=d<0?RUNUP:d-8+RUNUP; }
   s->xd=up?1:-1; s->in=0; put16(r+5,0x1000+h*4); put16(r+7,0x1000+l*4); r[1]=(f&0xF0)|(up?6:2); r[4]=64; }
+/* Version 60, option: phase and contrast AF of AF-C do not always find the same place (edge of the frame, very slanted light), and the lens would go from one to the other again and again.  Once small scans have confirmed a place (hold2, cf), a Move
+   to somewhere near it is answered as done, with the lens standing there (or going back there).  One that is farther off has to come twice, to the same side within 0.5 s, and is then followed.  The scan that waits is over for the body with such a
+   Move: when it asks for the next one at the same place, the waiting goes on where it was (kp).  Not in one-shot AF.  Returns 1 if the Move is left out */
+static int near2(volatile u8*r){ u32 t=TICK; u8 k=r[4]&7,a; s32 x;
+  if(!cfg.pm||PF||!s->hold2||!s->cf||s->rm||(s->nb?RX[16]&8:!s->ct)||(k&&k!=4&&k!=6)||t-s->tcf>PT) return 0;
+  x=(k?here()+(s16)U16(1)*(k==6?T06[19]:1):s->raw)-s->Rp;
+  if(iabs(x)>cfg.pm*4){ a=x>0?1:2; if(s->fl==a&&t-s->tfl<50000) return 0; s->fl=a; s->tfl=t; } else s->fl=0;
+  if(s->pend){ s->pend=0; s->kp=1; }
+  x=!MV&&!DSV[0]&&s->h&&iabs(s->hold-s->Rp)<=12?((s->hold+2)>>2)*4:s->Rp; s->raw=x; s->tv=1; put16(r+1,0x1000+x); r[4]&=0xf8; return 1; }
+/* Phase first (version 61): with the lens kept at the place of the scans the focus frame has turned white on the camera, so the body does not take it for in focus there.  Here the Move is done, and the lens then stays where it has taken it: scans of
+   nearly the same place wait there as if they had found it, and a Move to nearly the same place does not start the waiting anew.  off(): how far the scan is from the place of the lens, 0 = near enough */
+static s32 off(void){ s32 d=s->C-s->Rp; return PF&&s->ph&&iabs(d)<=cfg.pm*4&&TICK-s->tcf<=PT?0:d; }
+static void moved(volatile u8*r){ u8 k=r[4]&7,w=s->pend||s->kp; s32 x; s->kp=0; if(!PF||!s->hold2||!s->cf||(s->nb?RX[16]&8:!s->ct)||(k&&k!=4&&k!=6)) return;
+  x=(k?here()+(s16)U16(1)*(k==6?T06[19]:1):s->raw)-s->Rp; s->kp=w&&iabs(x)<=cfg.pm*4; s->ph=1; s->tcf=TICK; }
 /* Scans and drives, Stop, and moves seen from their side.  Returns 255 if the record is not taken here.
    AF-C at the edge of the frame: the body gets no phase detection there and asks for one small scan after the other.  After three of them that find the same place the lens stands there and the
    next one waits (rest()) until the button is let go or the body asks for a place.  Scans that do not agree: the same after six of them, but the next ones wait only 0.3 s until two agree.
@@ -280,7 +300,7 @@ static void path(volatile u8*r){ s32 a=(U16(5)-0x1000)/4,b=(U16(7)-0x1000)/4,h=a
    without an end the next searches wait 3 s each.
    State byte (message 0x04, RX[16]): bit 6 = AF is on; bit 3 is set with the scans of one-shot AF (0x48) and not in AF-C (0x41): with it nothing waits.  Bit 0: AF-C */
 static u32 scans(volatile u8*r,u32 an){ u32 t=TICK,i,busy=DSV[0]||s->pend,q=t-s->tl0; u8 k,id=r[0],c=id==0x1F&&(r[1]&1)&&(s->nb||(U16(5)<=400&&U16(7)<=400)),look=0,odd; s32 d,e;
-  if(id==0x1C){ if(OLD&&s->ws==1){ if(DSV[0]>=2) s->ws=3; else s->vo=0; } s->tstop=s->pend?2:1; s->tl0=t; d=s->Rp;
+  if(id==0x1C){ if(OLD&&s->ws==1){ if(DSV[0]>=2) s->ws=3; else s->vo=0; } s->tstop=s->pend||s->kp?2:1; s->tl0=t; d=s->Rp;
     if(!s->hold2){ if(!OLD||s->li!=1||s->pend) return 255;          /* older body, a Stop after a scan or a drive */
       k=!s->ws&&s->rowc;                                               /* the last one was a small scan */
       if(!k||(!s->ct&&s->rowc<=2)){ if(!s->ct&&s->sr&&(k?!DSV[0]&&t-s->thp<350000:t-s->thp<500000)&&t-s->tsm<40000) s->li=3; else if(k) s->li=4; return 255; }          /* 3: one-shot AF, the search has ended and it has given up; 4: let go while a small scan was running */
@@ -293,33 +313,34 @@ static u32 scans(volatile u8*r,u32 an){ u32 t=TICK,i,busy=DSV[0]||s->pend,q=t-s-
   s->tl0=t; s->tstop=0; if(s->np){ s->np=0; s->tpr=t; }
   if(OLD){ i=t-s->tac; s->tac=t; if(i>35000){ s->p0=here(); s->xs=-999; s->sr=0; s->thp=t; s->ct=RX[16]&1; } s->li=id==0x1D?2:1; if(id==0x3C||(id==0x1F&&!c)) s->sr=1;                     /* i: how long it has been quiet (Stops do not count); p0: where the half-press has begun */
     if(id==0x3C) s->ws=2; else s->ws=id==0x1F&&!c&&!(r[1]&1); }
-  if(id==0x1D){ s->pend=s->pk=0; if(s->mvs<200) s->mvs++; s->rm=1; if(!s->hold2) s->rowc=0; else if(s->mvs>=6&&t-s->tsc>300000){ s->hold2=s->rowc=0; s->bk=0; } return 255; }      /* scans with moves in between are not the case of the frame edge: more of them are needed until the lens stands */
+  if(id==0x1D){ if(near2(r)) return an; s->fl=0; moved(r); s->pend=s->pk=0; if(s->mvs<200) s->mvs++; s->rm=1; if(!s->hold2) s->rowc=0; else if(s->mvs>=6&&t-s->tsc>300000){ s->hold2=s->rowc=0; s->bk=0; } return 255; }      /* scans with moves in between are not the case of the frame edge: more of them are needed until the lens stands */
   if(id!=0x1F&&id!=0x3C) return 255;
-  s->tri=s->tsc=t; s->mvs=s->an=s->nt=s->ld=0; s->g=16;
+  s->tri=s->tsc=t; if(!PF) s->tcf=t; s->mvs=s->an=s->nt=s->ld=0; s->g=16;
   if(!c){                                                                 /* the body searches */
     if(s->sus){ s->sus=0; s->idn=0; }
     i=(t-s->twn)/500000; s->twn+=i*500000; s->wn=s->wn>i?s->wn-i:0;
     if(s->nb){ if(s->wn<9) s->wn++; k=s->wn<=5||RX[16]&8; }
     else { k=id==0x1F?3:(s16)U16(2)>0?1:2; if(t-s->tsr>50000||k==3||(s->sk!=3&&s->sk!=k)){ if(s->wn<14) s->wn++; s->ok=s->wn<=10; } s->tsr=t; s->sk=k; k=s->ok||RX[16]&8||YOUNG; }      /* a drive that goes on is no new search */
     if(k){ fresh(); if(OLD&&id==0x1F&&!(r[1]&1)) path(r); return an; }
-    if(!s->hold2){ s->hold2=1; s->dth=32; s->Rp=s->rowc?s->cr[0]:here(); } if(!s->pend) s->tw=t; s->T=300000; s->rm=s->dv=0; goto wait; }
+    if(!s->hold2){ s->hold2=1; s->cf=s->ph=0; s->dth=32; s->Rp=s->rowc?s->cr[0]:here(); } if(!s->pend) s->tw=t; s->T=300000; s->rm=s->dv=0; goto wait; }
   d=lim(U16(12)-0x1000,0,2000); e=U16(5)+U16(7); odd=s->rowc&&(LNG?d==s->C&&d==s->cr[1]:(d==s->C&&(s->nb||d==s->cr[1]))||e!=s->pw||r[4]!=s->psp); s->pw=e; s->psp=r[4];
   for(i=3;i;i--) s->cr[i]=s->cr[i-1]; s->cr[0]=s->C=d; if(s->rowc<200) s->rowc++;
   s->same=s->rowc>=3&&iabs(s->cr[0]-s->cr[1])<=40&&iabs(s->cr[1]-s->cr[2])<=40&&iabs(s->cr[0]-s->cr[2])<=40;                    /* the last three centres within 0.1 mm */
   i=(t-s->tbk)/25000; s->tbk+=i*25000; s->bk=s->bk>i?s->bk-i:0; s->bk+=16;           /* 16 for a small scan, one off every 0.25 s */
   if(RX[16]&8) s->hold2=s->pend=s->bk=0;
-  else if(!s->hold2&&s->bk>=(s->same?50:90)&&(s->nb||s->b3||!YOUNG)){ s->hold2=1; s->dv=s->rm=s->Tn=s->Ti=s->fd=0; s->dth=32; d=s->cr[0]-s->cr[1]; e=s->cr[1]-s->cr[2]; s->Rp=s->rowc>=3&&(d>8&&e>8||d<-8&&e<-8)?(2*s->cr[0]+s->cr[1])/3:cmean(s->rowc<3?s->rowc:3); }      /* perhaps still on its way: nearer to the newest, else the mean */
+  else if(!s->hold2&&s->bk>=(s->same?50:90)&&(s->nb||s->b3||!YOUNG)){ s->hold2=s->cf=1; s->kp=s->ph=0; s->dv=s->rm=s->Tn=s->Ti=s->fd=0; s->dth=32; d=s->cr[0]-s->cr[1]; e=s->cr[1]-s->cr[2]; s->Rp=s->rowc>=3&&(d>8&&e>8||d<-8&&e<-8)?(2*s->cr[0]+s->cr[1])/3:cmean(s->rowc<3?s->rowc:3); }      /* perhaps still on its way: nearer to the newest, else the mean */
   else if(look) s->pend=s->Tn=s->Ti=s->fd=0;
-  else if(s->pend&&iabs(s->C-s->Rp)>s->dth) s->pend=0;                                       /* asked again for another place */
+  else if(s->pend&&iabs(off())>s->dth) s->pend=0;                                       /* asked again for another place */
   if(!s->hold2||look){ if(OLD||slow(r)) ends(r); return an; }
   if(s->rm){ s->rm=s->dv=0; s->Rp=MV&&R8(ST)&&!DSV[0]?(s32)R16(ST+0x10)*4:here(); }                    /* moves have come in between: the place is where they have taken the lens */
-  if(!s->pend){ s->tw=t; d=s->C-s->Rp; k=d>0?1:2;                               /* the place to stand: a centre that is off is looked at again after 0.3 s; off to the same side again: go there.  If not, it was scatter, and more is allowed from then on */
-    if(iabs(d)>s->dth){ s->T=30000; s->Tn=s->Ti=s->fd=0; if(s->dv==k){ s->Rp=cmean(2); s->dv=0; } else s->dv=k; }
+  if(s->kp&&!s->pend&&iabs(off())<=s->dth) goto wait;          /* asked again after a Move that has been left out: the waiting goes on */
+  if(!s->pend){ s->tw=t; d=off(); k=d>0?1:2;                               /* the place to stand: a centre that is off is looked at again after 0.3 s; off to the same side again: go there.  If not, it was scatter, and more is allowed from then on */
+    if(iabs(d)>s->dth){ s->T=30000; s->Tn=s->Ti=s->fd=0; if(s->dv==k){ s->Rp=cmean(2); s->dv=s->ph=0; } else s->dv=k; }
     /* exactly the same centre again (an older body, which counts in 10 um, or with a longer first wait: for the third time; or another window): perhaps the scan has shown the body nothing at all and it is about to search.  Up to four looks one after the other let it get there.
        A body that repeats itself although it is in focus: after the second time without a search this is left out */
     else if(odd&&s->idn<2&&s->sus<4){ s->T=30000; if(++s->sus==4) s->idn++; }
     else { if(!odd) s->sus=0; s->T=rest(); s->Rp+=d/4; if(s->dv){ s->dv=0; if(s->dth<90) s->dth+=20; } } }
-  wait: if(!s->pend) s->aw=0; else if(s->aw<9) s->aw++; for(i=0;i<an;i++) s->pr[i]=r[i]; s->pn=an; s->pend=1; s->rtry=0; i=go(r,s->Rp); if(i) s->qm=1; else { DSV[6]=DSV[7]=0; T06[31]=0; R8(ST+2)=R8(ST+8)=0; } return i; }      /* a report of the last scan that has not gone out yet is dropped, as with every new instruction */
+  wait: s->kp=0; if(!s->pend) s->aw=0; else if(s->aw<9) s->aw++; for(i=0;i<an;i++) s->pr[i]=r[i]; s->pn=an; s->pend=1; s->rtry=0; i=go(r,s->Rp); if(i) s->qm=1; else { DSV[6]=DSV[7]=0; T06[31]=0; R8(ST+2)=R8(ST+8)=0; } return i; }      /* a report of the last scan that has not gone out yet is dropped, as with every new instruction */
 /* AF-C: small corrections of a standing lens are done only when three to five requests over 0.1 s or more agree, and then to their mean; under way the target is smoothed.  Returns what is left for the stock code */
 static u32 gate(volatile u8*r,u32 an){ u32 t=TICK,c=0,i,quiet; s32 raw,d,m; u8 k;
   if(AFMF==3) return an;
@@ -370,7 +391,7 @@ static void m03(void){ u32 len=RX[1]; if(len<21||OLD) return; if(RX[17]==0 && (R
 /* every pass of the main loop */
 void tick(void){ u32 i=lens(),n=R16(0x20000462),f=n&&n<65?*(volatile u16*)(0x200002EAu+6*(n-1)):440,m;
   if(s->magic!=MAGIC){ for(i=0;i<sizeof(struct S)/4;i++) ((volatile u32*)s)[i]=0; s->tm=s->rt=TICK; s->g=16; s->magic=MAGIC; i=lens(); }
-  s->ix=i; sample(); if(MV||DSV[0]||DSV[6]||DSV[7]) s->tsm=s->tac=TICK;
+  s->ix=i; sample(); if(MV||DSV[0]||DSV[6]||DSV[7]) s->tsm=s->tac=TICK; if(s->pend) s->tcf=TICK;
   if(OLD){ if(AFMF==3||TICK-s->tac>60000) s->win=0; if(AFMF==3) s->vo=s->vw=s->pd=s->mvc=0; else if(TICK-s->tac>100000) s->pd=s->mvc=0;          /* limits as they were after 1 s of quiet; what is reported comes back from beyond infinity after 0.4 s */
     if(!MV&&!DSV[0]){ if(s->vw&&POS<=20){ s->vo=s->vw+POS; s->vw=0; } else if(s->vo&&!DSV[6]&&!DSV[7]&&TICK-s->tac>40000) s->vo=0; } }
   /* end of the travel offered to the body; the Fn key (MF) has all of it, f = what the calibration has found */

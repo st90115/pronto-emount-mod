@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, font as tkfont
 import os, json
 import pronto_core as c
+PD_WAYS=('相位優先','對比優先')
 SLOT_KEYS=('s05A','s05B','s28A','s28B')
 SLOT_NAMES=('0x05 slot A','0x05 slot B','0x28 slot A','0x28 slot B')
 SLOT_DEFAULTS={'s05A':c.DEF05A,'s05B':c.DEF05B,'s28A':c.DEF28A,'s28B':c.DEF28B}
@@ -96,7 +97,8 @@ HELP='''\
   沒到位、卡住或讀值一直跳動時，仍由原廠的 100 ms 檢查收尾，所以不會比原廠慢。掃描與 Drive 的到位判斷也會跟著變快。
   感測器在最近端與最遠端較粗（一個讀值約 1–3 單位），這兩段的容許會自動放寬到最多 ±2。
 • PID 微分增益：接近目標時讓鏡頭減速的力道，原廠 800。太大會在目標附近來回震動（嗡嗡聲），甚至誤判停住、停在錯的地方；太小會衝過頭再回來。
-  建議先試 300，200–400 差別不大。還有震動就往下調，會衝過頭就往上調。「PID」選項有沒有勾都套用。
+  建議 650（實機：600 以下會前後震盪，650 以上正常；以前寫的 300 只是模擬的結果）。停住前嗡嗡震動就往下調，會衝過頭或前後震盪就往上調。「PID」選項有沒有勾都套用。
+  勾了「精準停止」或「加強對焦穩定度」時，一般的移動不用這個值，只有 Drive、走到兩端、Fn 等動作會用到。
 • 記錄歷史修正：原廠收到不認得的指令會寫超出緩衝區；勾選後只記錄停止／移動，最多 5 筆，滿了就丟掉最舊的。建議勾選。
 • 位置回報修正：0x06 回報實際位置並標記「位置有效」。建議勾選。
 • Drive 0x3C／掃描 0x1F：給對比對焦用。原廠韌體停在最遠端時，A6300 的對比對焦不會動；開啟後機身改用掃描，最遠端也能對焦（實機有效，推力上限 5040）。需同時勾「記錄歷史修正」。
@@ -144,6 +146,30 @@ HELP='''\
 • 勾選時，移動指令不使用起步推力、維持推力、PID 微分增益、完成回報時間。到位容許仍然有效，建議 0–1。
 • 停得比較準，但每次移動要多花一點時間補到位（模擬約多 0.1 秒）。
 • 停止控制的參數是用一支轉接環量出來的，別支可能停得沒那麼準。實機：A6300 的轉接環模式可用，每次移動會慢一點。
+
+■ 三個容許和「先嚴後寬」（版本 59 起）
+• 到位容許：出發前看。要走的距離在這個範圍內就不出發。單位 0.01 mm。
+• 停止容許：走完時看。誤差在 ±0.025 mm 以內就算到位，不再用短脈衝補。只有「精準停止」和「新對焦程序」有。
+• 連續對焦容許：只有「新對焦程序」的 AF-C 有。鏡頭停著時，機身要求的修正在這個範圍內就不理會。單位 0.01 mm。
+• 停止容許先嚴後寬（預設不勾，不勾時動作和版本 58 相同；實機測試沒問題）：快到目標時馬達一直小聲地響，表示差一點點、一直在補。
+  勾選後，前 3 次短脈衝仍照 ±0.025 mm，還不到位才放寬到右邊填的值（0.03–0.075 mm，每級 0.0025，建議 0.04）。機身只微調目標時，補的次數和 0.5–0.6 秒的時限繼續算，不重來。
+  放寬的值會依鏡頭的最大光圈限制在 f 值 × 0.015 mm（f/2.8 是 0.04、f/4 是 0.06）；最大光圈比 f/2.8 大的鏡頭不放寬。所以最大光圈要填對。
+  只減少補位的聲音。掃描的聲音、兩個位置之間來回，不會因此消失。
+  放寬後停的位置可能差一點，對焦框容易變白。選了相位或對比優先之後，實機不勾也沒有長響，所以可以不勾。
+• 關係：到位容許 ≤ 停止容許（0.025，所以填 0–2）；連續對焦容許 > 停止容許（有放寬時，比放寬後的值大）。
+  關係不對時，鏡頭表下面會用橘色寫出要改成多少，按「照建議改」就會填好。存檔時也會再問一次，仍可照原來的值存。連續對焦容許建議是停止容許的 1.5 倍：0.025 填 4，0.04 填 6。
+
+■ 相位優先／對比優先（版本 60、61 起；只有「新對焦程序」的 AF-C，預設不勾，不勾時動作和版本 59 相同）
+• 用在：畫面邊緣的 AF-C，鏡頭在兩個位置之間不停來回，或停住後對焦框變白色。可能是相位對焦和對比對焦找到的位置不同，機身輪流叫鏡頭去這兩個地方。
+• 對比優先：停在對比對焦確認過的位置，不理會範圍內的相位移動。停在哪裡由畫面清不清楚決定。
+• 相位優先：照機身的相位移動走，然後停在那裡。之後對比對焦的掃描位置離那裡在範圍內，就不搬過去，只定時確認。
+• 實機（ZM 18mm f/4，原生 AF-C）：兩種都有效，使用者覺得對比優先比較準。
+  設定是對比優先、範圍 0.05、維持 1 秒，連續對焦容許 3，「停止容許先嚴後寬」不勾：不對焦在畫面最邊緣時，白框基本沒有。
+• 白框多半是差一點點：連續對焦容許太大，或停止容許放寬，最後的小修正就不做了。所以選了相位或對比優先時，「停止容許先嚴後寬」可以不勾，連續對焦容許用 3。
+• 範圍：0.05–0.5 mm。先用小的，還是來回就調大（0.15、0.2、0.3）。範圍內的主體移動可能要等到下一次確認才跟上，或停在差一點的地方。
+  差得比範圍多時會跟過去。機身大範圍搜尋、放開快門，都照常處理。
+• 秒數（1–60）：被優先的那一種對焦，機身多久沒有再用，就恢復原本的做法。等待重新確認的期間不算。還是來回時用 10。
+• 只有相位對焦或只有對比對焦的地方、AF-S、轉接環模式都不受影響。10 支鏡頭共用同一組設定。範圍太小沒有作用時會提醒。
 
 ■ 加強對焦穩定度（版本 56 起；只有轉接環，兩種轉接環宣告都能用，預設不勾）
 • 給比較難的場景用：一開始很模糊、主體對比低，或鏡頭來回修正停不下來。一般情況和不勾差不多。
@@ -231,7 +257,7 @@ HELP='''\
 '''
 
 EXT_KEYS={'s05A':'x05A','s05B':'x05B'}                 # bytes 7 to 9 of the rows of message 0x05
-GUI_REV=4                                             # changes of this window that leave the BIN as it is
+GUI_REV=1                                             # changes of this window that leave the BIN as it is
 def row_bytes(txt):
     """the bytes of a slot field, or None if something in it is not one"""
     import re
@@ -301,7 +327,7 @@ class App(tk.Tk):
         s.unit=tk.BooleanVar(value=False); s.pid=tk.BooleanVar(value=False)
         s.decl=tk.IntVar(value=0); s.decl_now=0; s.before_native=s.before_ff=s.before_naf=s.before_steady=None; s.kept={}
         s.optsel=tk.StringVar(value=OPT_FILES[0]); s.eamax=tk.StringVar(value='1.8'); s.eamin=tk.StringVar(value='32')
-        s.exact=tk.BooleanVar(value=False); s.steady=tk.BooleanVar(value=False); s.naf=tk.BooleanVar(value=False); s.naffirst=tk.StringVar(); s.nafkeep=tk.BooleanVar(value=False); s.nafwait=tk.StringVar(); s.naftol=tk.StringVar(); s.nafnear=tk.StringVar(); s.nafap=tk.StringVar()
+        s.exact=tk.BooleanVar(value=False); s.steady=tk.BooleanVar(value=False); s.naf=tk.BooleanVar(value=False); s.naffirst=tk.StringVar(); s.nafkeep=tk.BooleanVar(value=False); s.nafwait=tk.StringVar(); s.naftol=tk.StringVar(); s.nafnear=tk.StringVar(); s.nafap=tk.StringVar(); s.widen=tk.BooleanVar(value=False); s.wide=tk.StringVar(value='%g'%c.WIDE_DEF); s.fix={}; s.pd=tk.BooleanVar(value=False); s.pdph=tk.StringVar(value=PD_WAYS[1]); s.pdmm=tk.StringVar(value='%g'%c.PD_MM); s.pdsec=tk.StringVar(value=str(c.PD_SEC))
         s.kick=tk.StringVar(); s.creep=tk.StringVar(); s.tol=tk.StringVar(); s.donems=tk.StringVar(); s.kd=tk.StringVar(); s.fnauto=tk.BooleanVar(value=True); s.fnsnap=tk.BooleanVar(value=True); s.fnmode=tk.IntVar(value=0); s.caps=tk.StringVar(); s.rechist=tk.BooleanVar(value=True); s.posfix=tk.BooleanVar(value=True); s.start=tk.StringVar(value='8'); s.fnmin=tk.StringVar()
         top=ttk.Frame(s.body,padding=6); top.grid(row=0,column=0,columnspan=2,sticky='w')
         ttk.Button(top,text='匯入 BIN…',command=s.load).grid(row=0,column=0,padx=3)
@@ -321,7 +347,7 @@ class App(tk.Tk):
         ttk.Label(nt,text='宣告成：').pack(side='left',padx=(6,0))
         for v,t in enumerate(DECL): tk.Radiobutton(nt,text=t,variable=s.decl,value=v,command=s.decl_changed,indicatoron=False,padx=10,pady=3,selectcolor='#ffd58a').pack(side='left',padx=1)
         s.nlbl=ttk.Label(nt,width=38); s.nlbl.pack(side='left',padx=(8,6))
-        s.nexact=ttk.Checkbutton(nt,text='精準停止，停住後位置固定（轉接環、原生模式都能用）',variable=s.exact); s.nexact.pack(side='left',padx=(6,3))
+        s.nexact=ttk.Checkbutton(nt,text='精準停止，停住後位置固定（轉接環、原生模式都能用）',variable=s.exact,command=s.refresh); s.nexact.pack(side='left',padx=(6,3))
         s.nsteady=ttk.Checkbutton(nt,text='加強對焦穩定度（只有轉接環，用到下面的「最近對焦」）',variable=s.steady,command=s.steady_toggle); s.nsteady.pack(side='left',padx=(12,3))
         nx=ttk.Frame(top); nx.grid(row=3,column=0,columnspan=7,sticky='w',pady=(4,0))
         s.nnaf=ttk.Checkbutton(nx,text='新對焦程序（只有原生模式）',variable=s.naf,command=s.naf_toggle); s.nnaf.pack(side='left',padx=(6,3)); s.nafw=[]
@@ -343,6 +369,17 @@ class App(tk.Tk):
                 e=ttk.Entry(g,textvariable=s.v[k][i],width=wid[k],justify='left' if k=='name' else 'center'); e.grid(row=i+1,column=j+1,padx=2,pady=1); s.ent[k].append(e)
             s.v['focal'][i].trace_add('write',lambda *_,i=i:s.focal_changed(i)); s.ent['defocus'][i].bind('<FocusOut>',lambda _,i=i:s.unit_tidy(i))
         s.unote=ttk.Label(g,justify='left'); s.unote.grid(row=11,column=0,columnspan=9,sticky='w',padx=3,pady=(6,0))
+        wf=ttk.Frame(g); wf.grid(row=12,column=0,columnspan=9,sticky='w',padx=3,pady=(4,0))
+        s.nwiden=ttk.Checkbutton(wf,text='停止容許先嚴後寬：先照 ±%g mm 停，補 3 次還不到位才放寬到 ±'%c.STOP_TOL,variable=s.widen,command=s.refresh); s.nwiden.pack(side='left')
+        s.wwide=ttk.Entry(wf,textvariable=s.wide,width=6,justify='center'); s.wwide.pack(side='left',padx=2); ttk.Label(wf,text='mm（%g–%g）'%(c.WIDE_MIN,c.WIDE_MAX)).pack(side='left')
+        s.bfix=ttk.Button(wf,text='照建議改',command=s.tol_fix)
+        df0=ttk.Frame(g); df0.grid(row=13,column=0,columnspan=9,sticky='w',padx=3)
+        s.npd=ttk.Checkbutton(df0,text='AF-C 在兩個位置來回時（新對焦程序）：',variable=s.pd,command=s.refresh); s.npd.pack(side='left')
+        s.wpdw=ttk.Combobox(df0,textvariable=s.pdph,values=PD_WAYS,state='readonly',width=9); s.wpdw.pack(side='left',padx=2); s.wpdw.bind('<<ComboboxSelected>>',s.refresh); ttk.Label(df0,text='，範圍').pack(side='left')
+        s.wpdm=ttk.Entry(df0,textvariable=s.pdmm,width=5,justify='center'); s.wpdm.pack(side='left',padx=2); ttk.Label(df0,text='mm，維持').pack(side='left')
+        s.wpds=ttk.Entry(df0,textvariable=s.pdsec,width=4,justify='center'); s.wpds.pack(side='left',padx=2); ttk.Label(df0,text='秒').pack(side='left')
+        s.tnote=ttk.Label(g,justify='left',wraplength=800); s.tnote.grid(row=14,column=0,columnspan=9,sticky='w',padx=3); g.rowconfigure(12,minsize=s.bfix.winfo_reqheight()+4)
+        for v in [s.tol,s.naftol,s.wide,s.pdmm]+s.v['maxap']: v.trace_add('write',lambda *_:s.tol_check())
         sl=ttk.LabelFrame(s.body,text='每個鏡頭索引的 slot A、B（hex；0x05 每組 6 或 9 個 byte，0x28 每組 6 個；空白 = 維持原值）',padding=6); sl.grid(row=1,column=1,sticky='nw',padx=6,pady=6)
         for j,h in enumerate(['索引']+list(SLOT_NAMES)): ttk.Label(sl,text=h,justify='center').grid(row=0,column=j,padx=3)
         for i in range(10):
@@ -443,7 +480,7 @@ class App(tk.Tk):
         s.motor['tol']=ttk.Entry(tf,textvariable=s.tol,width=5,justify='center'); s.motor['tol'].grid(row=0,column=1,padx=4)
         ttk.Label(tf,text='完成回報時間 ms（到位並停穩這麼久就回報完成；1–100，建議先試 10；0 = 原廠方式）:').grid(row=1,column=0,sticky='w')
         s.motor['donems']=ttk.Entry(tf,textvariable=s.donems,width=5,justify='center'); s.motor['donems'].grid(row=1,column=1,padx=4,pady=1)
-        ttk.Label(tf,text='PID 微分增益（0–%d，原廠 %d；太大會在目標附近震動，建議先試 300；沒勾 PID 也有效）:'%(c.KD_MAX,c.STOCK_KD)).grid(row=2,column=0,sticky='w')
+        ttk.Label(tf,text='PID 微分增益（0–%d，原廠 %d；太小會前後震盪，太大會震動，建議 650；勾精準停止時移動不用）:'%(c.KD_MAX,c.STOCK_KD)).grid(row=2,column=0,sticky='w')
         s.motor['kd']=ttk.Entry(tf,textvariable=s.kd,width=5,justify='center'); s.motor['kd'].grid(row=2,column=1,padx=4,pady=1)
         hf=ttk.LabelFrame(nf,text='說明（可捲動）',padding=4); hf.pack(side='top',fill='x')
         ttk.Button(hf,text='放大說明',command=s.help_window).pack(side='top',anchor='w',pady=(0,3))
@@ -515,6 +552,7 @@ class App(tk.Tk):
         if naf: s.optfile.set(True)
         st(s.need,not nat); st([s.nopt],not naf)
         ea=s.optsel.get()==OPT_FILES[1]; st([s.wopt],s.optfile.get(),True); st(s.weap,s.optfile.get() and ea)
+        st([s.nwiden],naf or s.exact.get()); st([s.wwide],(naf or s.exact.get()) and s.widen.get()); st([s.npd],naf); st([s.wpds,s.wpdm],naf and s.pd.get()); st([s.wpdw],naf and s.pd.get(),True); s.tol_check()
         # the new focus procedure brings its own values
         st(s.motor.values(),not naf)          # the widest aperture stays: older bodies (A6300) use it
         for e,a,b in zip(s.ent['defocus'],s.v['nafunit'],s.v['defocus']): e.config(textvariable=a if naf else b)
@@ -524,6 +562,25 @@ class App(tk.Tk):
         # identity
         s.wlid.config(values=[t for t in LENS_IDS if int(t[:4],16) in c.FF_IDS] if d==1 else LENS_IDS,state='readonly' if d==1 else 'normal')
         st(s.wid,d!=1); st([s.subbox],d==0,True); st(s.wbit,d==0); st([s.wfl85]+s.wtype+s.ent['atype'],not nat); st(s.w08,d==0 or nat and not naf)
+    def tol_check(s):
+        """the three tolerances against each other while they are being typed: the line under the lens table says what to change, the button does it"""
+        def val(t,d):
+            try: return float(t.strip().replace(',','.'))
+            except ValueError: return d
+        P=s.p or {}; nat=s.decl.get()==2; p=dict(native=nat,naf=s.naf.get(),exact=s.exact.get(),widen=s.widen.get(),wide=val(s.wide.get(),P.get('wide',c.WIDE_DEF)),tol=val(s.tol.get(),P.get('tol',1)),naftol=val(s.naftol.get(),P.get('naftol',c.NAF_DEF['naftol'])),pd=s.pd.get(),pdph=s.pdph.get()==PD_WAYS[0],pdmm=val(s.pdmm.get(),P.get('pdmm',c.PD_MM)),maxap=[])
+        for v in s.v['maxap']:
+            f=val(v.get().strip().lower().lstrip('f/'),2.0); p['maxap'].append(c.code_from_grid(c.snap_grid(min(22.6,max(1.0,f)),0.3 if s.ev.get()==0 else 0.5),0.3 if s.ev.get()==0 else 0.5))
+        a=c.tol_advice(p); s.fix={k:x for _,f in a for k,x in f.items()}
+        if bool(a)!=bool(s.bfix.winfo_manager()): s.bfix.pack(side='left',padx=8) if a else s.bfix.pack_forget()
+        if a: s.put(s.tnote,foreground='#b05a00',text='請檢查：'+'\n'.join(t.replace('。請把','。\n請把') for t,_ in a)+'。'); return
+        t=''
+        if c.stop_used(p):
+            w=c.wide_of(p); on=[i for i in range(10) if w[i]>c.STOP_TOL+1e-9]
+            t='容許的關係正確：'+('連續對焦容許 %g mm > 停止容許 ±%g mm。'%(round(p['naftol']/100,4),round(max(w),4)) if c.stop_used(p)==2 else '到位容許 %g mm ≤ 停止容許 ±%g mm。'%(round(p['tol']/100,4),c.STOP_TOL))
+            if p['widen']: t+='\n'+('放寬：'+'；'.join('索引 %s 到 ±%g mm'%('、'.join(str(i) for i in on if w[i]==x),round(x,4)) for x in sorted({w[i] for i in on}))+('；其他不放寬（最大光圈比 f/2.8 大）' if len(on)<10 else '')) if on else '每支鏡頭的最大光圈都比 f/2.8 大，不會放寬。'
+        s.put(s.tnote,foreground='',text=t)
+    def tol_fix(s):
+        for k,x in s.fix.items(): {'naftol':s.naftol,'tol':s.tol,'pdmm':s.pdmm}[k].set('%g'%x)
     def len_changed(s):
         """what depends on the length of message 0x05: nothing else is drawn again when it is chosen"""
         long=bool(s.len5.get()); s.put(s.lnote,text='A6300 等舊機身固定送 105' if long and s.decl.get()==2 and s.naf.get() else '')
@@ -626,6 +683,7 @@ class App(tk.Tk):
         s.proto.set(s.proto_text(p['proto'])); s.pl13.set(s.pl13_text(p['pl13']))
         s.decl_now=2 if p['native'] else 1 if p['ffa'] else 0; s.decl.set(s.decl_now); s.before_native=s.before_ff=s.before_naf=s.before_steady=None; s.kept={}; s.nine={}
         s.optsel.set(OPT_FILES[1 if p['optea9'] else 0]); s.eamax.set(ea_text(p['eamax'])); s.eamin.set(ea_text(p['eamin']))
+        s.widen.set(p['widen']); s.wide.set('%g'%p['wide']); s.pd.set(p['pd']); s.pdph.set(PD_WAYS[0 if p['pdph'] else 1]); s.pdmm.set('%g'%p['pdmm']); s.pdsec.set(str(p['pdsec']))
         s.exact.set(p['exact']); s.steady.set(p['steady']); s.naf.set(p['naf']); s.naffirst.set('%g'%p['naffirst']); s.nafkeep.set(p['nafkeep']); s.nafwait.set(str(p['nafwait'])); s.naftol.set('%g'%p['naftol']); s.nafnear.set(str(p['nafnear'])); t='%.1f'%c.code_to_f(p['nafap']); s.nafap.set(t); s.orig[('nafap',0)]=t
         s.optfile.set(p['optfile']); s.drivescan.set(p['drivescan']); s.dsspeed.set(p.get('dsspeed',True)); s.dsabsorb.set(p.get('dsabsorb',True)); s.scanpwm.set(str(p['scanpwm'])); s.fnauto.set(True if stock else p['fnauto']); s.fnmode.set(2 if p['fnstep'] else 1 if p['fnsnap'] else 0)
         s.refresh()
@@ -759,6 +817,21 @@ class App(tk.Tk):
             return 0 if txt.strip()==EA_TAB else min(hi,round(fval(txt,what,hi),1))
         for k,v,hi,w,e in (('eamax',s.eamax,22.6,'光學檔的最大光圈',s.weap[0]),('eamin',s.eamin,45,'光學檔的最小光圈',s.weap[1])):
             if v.get().strip(): put(e,k,lambda: easel(v.get(),hi,w))
+        p['widen']=s.widen.get()
+        def wide(t):
+            try: x=float(t.replace(',','.'))
+            except ValueError: raise ValueError('放寬後的停止容許必須是數字（mm，例如 0.04）')
+            if not c.WIDE_MIN-1e-9<=x<=c.WIDE_MAX+1e-9: raise ValueError('放寬後的停止容許超出範圍 %g–%g mm'%(c.WIDE_MIN,c.WIDE_MAX))
+            return round(c.wide_steps(x)*c.UNIT_MM,4)
+        p['pd']=s.pd.get(); p['pdph']=s.pdph.get()==PD_WAYS[0]
+        def dist(t):
+            try: x=float(t.replace(',','.'))
+            except ValueError: raise ValueError('「相位／對比優先」的範圍必須是數字（mm，例如 0.15）')
+            if not c.PD_MIN-1e-9<=x<=c.PD_MAX+1e-9: raise ValueError('「相位／對比優先」的範圍超出 %g–%g mm'%(c.PD_MIN,c.PD_MAX))
+            return round(x,2)
+        if s.pdmm.get().strip(): put(s.wpdm,'pdmm',lambda: dist(s.pdmm.get().strip()))
+        if s.pdsec.get().strip(): put(s.wpds,'pdsec',lambda: num(s.pdsec.get(),1,c.PD_SMAX,'「相位／對比優先」的秒數'))
+        if s.wide.get().strip(): put(s.wwide,'wide',lambda: wide(s.wide.get().strip()))
         if s.nafnear.get().strip(): put(s.wnear,'nafnear',lambda: num(s.nafnear.get(),0,500,'最近對焦距離（cm）'))
         if p['native'] and p['naf']:
             if s.nafwait.get().strip(): p['nafwait']=num(s.nafwait.get(),0,255,'「停住後最久幾秒重新確認」的秒數')
@@ -847,6 +920,8 @@ class App(tk.Tk):
         try:
             p=s.collect(); out=c.build(s.raw,p)
             if p.get('foreign') and not messagebox.askyesno('有不認得的修改','匯入的檔案在原廠程式區有本工具不認得的差異，新檔會原樣保留這些差異。\n\n仍要另存新檔嗎？'): return
+            a=c.tol_advice(p)
+            if a and not messagebox.askyesno('容許的關係不對','\n\n'.join(t+'。' for t,_ in a)+'\n\n要改的話請按「否」，回到視窗按「照建議改」。\n仍要照現在的值存檔嗎？'): return
         except ValueError as e:
             messagebox.showwarning('欄位不合規定，未修改 BIN 檔',str(e)); return
         except Exception as e:
@@ -883,6 +958,7 @@ class App(tk.Tk):
             if d.get('_tool')!='PRONTO V1.03 editor settings': raise ValueError('不是本工具的設定檔')
             d.setdefault('native',False); d.setdefault('natspeed',True); d.setdefault('natnow',False); d.setdefault('ea9',False); d.setdefault('soft',False); d.setdefault('naf',False); d.setdefault('exact',False); d.setdefault('steady',False)        # files written before version 30
             old41='optea9' not in d; d.setdefault('optea9',bool(d['native'] and d['naf'])); d.setdefault('eamax',c.EA_MAX); d.setdefault('eamin',c.EA_MIN); d.setdefault('ffa',False); d.setdefault('naffirst',c.NAF_DEF['naffirst']); d.setdefault('nafkeep',c.NAF_DEF['nafkeep'])
+            d.setdefault('widen',False); d.setdefault('wide',c.WIDE_DEF); d.setdefault('pdph',False); d.setdefault('pd',False); d.setdefault('pdmm',c.PD_MM); d.setdefault('pdsec',c.PD_SEC)          # files written before version 59 / 60
             d.setdefault('len117',bool(d['native'] and d['naf']))          # files written before version 58
             for k in ('x05A','x05B'): d.setdefault(k,[[0]*3 for _ in range(10)])
             p=dict(s.p); p.update({k:v for k,v in d.items() if k in p and k not in s.SKIP_KEYS}); p['ver']=c.HDR_VER

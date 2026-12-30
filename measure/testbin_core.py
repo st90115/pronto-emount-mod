@@ -79,7 +79,7 @@ def patches(img,o):
 def settings(raw,o):
     """settings for pronto_core: those of the imported file for identity and motor, everything else as the test needs it"""
     p,_=c.parse(raw); stock=p['ver']==0
-    p.update(native=False,naf=False,steady=False,optfile=False,exact=True,unit=True,pid=True,drivescan=True,rechist=True,posfix=True,stop=True,tol=1,len117=False)          # 105 bytes: a photo then asks 0x28, which the test program answers
+    p.update(native=False,naf=False,steady=False,optfile=False,exact=True,unit=True,pid=True,drivescan=True,rechist=True,posfix=True,stop=True,tol=1,len117=False,widen=False)          # 105 bytes: a photo then asks 0x28, which the test program answers
     if stock: p.update(kick=520,creep=520,kd=650,donems=2,scanpwm=5040)
     if o['ff']:
         p.update(c.FF_FIX); p.update(ffa=True,lensid=3,proto=0x0140,atype=[c.STOCK_ATYPE]*10)

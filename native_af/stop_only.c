@@ -25,8 +25,8 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 #define NRING 128
 #include "stop.h"
 /* settings, written by pronto_core.py: flags 1 = body unit 1:1 (one count = 10 um), 2 = scans and drives are handled (their state is at 0x20001300), 4 = steadier AF; closest distance (cm, for the GUI only), the stop control,
-   and per lens the end of the travel for AF (units, 0 = all of it) */
-struct CFG { u32 magic; u8 flags,pad; u16 near; P2 motor; u16 lim[10]; };
+   and per lens the end of the travel for AF (units, 0 = all of it) and the wider tolerance of the stop control after three pulses (version 59; 1/32 unit, 0 = off) */
+struct CFG { u32 magic; u8 flags,pad; u16 near; P2 motor; u16 lim[10]; u8 rx[10],pad2[2]; };
 extern const struct CFG cfg;
 struct S { u32 magic; Z2 z; u8 h,bad,tv,again,more; u8 soft,home,nt,g,sw,redo; s32 raw,hold,goal,px; u32 pt; s32 lv,lt,ld,q,ui; u32 tl,bt,tu; u32 tm,tc,rn,ri,rt; u16 ring[NRING]; };             /* pronto_core.py reads z.on (+5) */
 #define s ((struct S*)0x20002000u)
@@ -111,6 +111,7 @@ __attribute__((section(".text.mstall"),used)) void mstall(void){ s32 tg=R16(ST+0
   if(STEADY && s->magic==MAGIC && STATE<9 && BUSY && R8(ST) && (DSV>=2||(ATEND(tg)&&R8(ST)==2))){ s->z.on=0; leg(tg); return; }
   if(s->magic!=MAGIC || STATE>=9 || BUSY || !FREE(tg) || !R8(ST)){ s->z.on=0; ((void(*)(void))0x080216E9u)(); return; }
   u32 t=TICK; s32 x=PP(0,20); R32(0x2000043C)=0; tg=s->tv&&(s->raw>>2)==tg?s->raw*4:tg*16;
+  { u32 i=R8(0x20000432); s->z.w=cfg.rx[i>9?0:i]; }
   if(tg!=s->goal){ s->goal=tg; s->again=s->more=0; }
   if(s->z.on&&s->z.ph>=3&&s->z.ph!=4&&!s->again&&iabs(tg-x)>cfg.motor.c0*2+64){ s->again=1; s->z.on=0; }          /* turned round, or a far target came during the last pulses: too far for pulses, travel again (once per target) */
   if(!s->z.on||iabs(x-s->px)>48){ s->px=x; s->pt=t; if(s->z.on&&s->z.ph<3) s->z.tb=t; }                             /* the time limit of the stop control starts when the lens has arrived: the whole travel takes longer than that */
