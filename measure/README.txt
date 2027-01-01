@@ -1,4 +1,4 @@
-﻿出瞳距離、離焦比例量測　3.1.2
+﻿出瞳距離、離焦比例量測　3.1.3
 
 執行（Windows，Python 3.10 以上）：
   pip install numpy opencv-python-headless keystone-engine
@@ -10,6 +10,7 @@
 檔案：measure_gui.py（視窗）、measure_core.py（計算）、measure_steps.py（步驟文字）、testbin_tab.py（製作測試 BIN 的分頁）、testbin_core.py 和 pronto_core.py（產生測試 BIN，後者和韌體編輯器相同；在 GitHub 上放在上一層，兩個程式共用）、source（測試程式的 C 原始碼）、build_exe.bat
 不含原廠韌體。做測試 BIN 不會改到匯入的檔案。
 
+3.1.3：核心換成韌體編輯器版本 74，可以匯入版本 62–74 存的 BIN 來做測試 BIN（3.1.2 打不開）。計算和測試的動作不變，不用重刷。
 3.1.2：核心換成韌體編輯器版本 61，可以匯入版本 59–61 存的 BIN 來做測試 BIN。計算和測試的動作不變，不用重刷。
 3.1.1：依實機結果改說明，計算和測試 BIN 不變。
   「離焦單位 mm」建議先用 0.04，量測值只當上限參考。3.1 是直接叫人填量測值。

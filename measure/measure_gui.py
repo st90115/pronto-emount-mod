@@ -4,7 +4,7 @@ from tkinter import ttk,filedialog,messagebox
 import measure_core as c, testbin_core
 from measure_steps import KINDS,ADAPT,PRE,steps
 from testbin_tab import Maker
-VER='3.1.2'
+VER='3.1.3'
 HELP='''■ 這個程式做什麼
 • 出瞳距離：比較鏡頭「伸出不同長度」時拍的照片，看畫面放大多少，算出出瞳到感光元件的距離。
 • 離焦比例：比較相機「第一次要求的距離」和「到清楚位置的距離」，算出該填多少。
